@@ -21,6 +21,7 @@ class MainActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         renderPermissionGate()
+        if (!hasRequiredStorageAccess()) requestStorageAccess()
     }
 
     override fun onResume() {
