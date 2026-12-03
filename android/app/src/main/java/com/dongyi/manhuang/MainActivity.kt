@@ -41,6 +41,10 @@ class MainActivity : Activity() {
     private lateinit var mapStatus: TextView
     private lateinit var mapPreviewImage: ImageView
     private val previewHandler = Handler(Looper.getMainLooper())
+    private val mapPlaybackHandler = Handler(Looper.getMainLooper())
+    private var mapFiles: List<File> = emptyList()
+    private var mapCurrentIndex = 0
+    @Volatile private var mapPlaybackRunning = false
     @Volatile private var previewPlaying = false
     @Volatile private var previewFrameIndex = 0
     private var previewRoot: File? = null
@@ -63,6 +67,7 @@ class MainActivity : Activity() {
 
     override fun onDestroy() {
         stopFramePlayback()
+        stopMapPlayback()
         gameConnection?.close()
         gameConnection = null
         super.onDestroy()
@@ -249,7 +254,7 @@ class MainActivity : Activity() {
         ))
 
         root.addView(TextView(this).apply {
-            text = "原版 MAP 地图预览（地面层 + 中层）"
+            text = "原版 MAP 逐张测试（地面层 + 中层 + 前景对象）"
             textSize = 15f
             setPadding(0, 12, 0, 4)
         })
@@ -276,9 +281,47 @@ class MainActivity : Activity() {
         }
         mapTilesRow.addView(mapSmallTileBaseInput, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         root.addView(mapTilesRow)
+        val mapTestButtons = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        mapTestButtons.addView(Button(this@MainActivity).apply {
+            text = "上一张"
+            setOnClickListener {
+                stopMapPlayback()
+                ensureMapFiles(resourceRoot)
+                if (mapFiles.isNotEmpty()) {
+                    mapCurrentIndex = (mapCurrentIndex - 1 + mapFiles.size) % mapFiles.size
+                    showMapAtCurrentIndex(resourceRoot)
+                }
+            }
+        }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        mapTestButtons.addView(Button(this@MainActivity).apply {
+            text = "下一张"
+            setOnClickListener {
+                stopMapPlayback()
+                ensureMapFiles(resourceRoot)
+                if (mapFiles.isNotEmpty()) {
+                    mapCurrentIndex = (mapCurrentIndex + 1) % mapFiles.size
+                    showMapAtCurrentIndex(resourceRoot)
+                }
+            }
+        }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        mapTestButtons.addView(Button(this@MainActivity).apply {
+            text = "自动播放"
+            setOnClickListener { startMapPlayback(resourceRoot) }
+        }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        mapTestButtons.addView(Button(this@MainActivity).apply {
+            text = "停止"
+            setOnClickListener { stopMapPlayback(); mapStatus.text = "自动测试已停止" }
+        }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        root.addView(mapTestButtons)
         root.addView(Button(this).apply {
-            text = "解析并显示原版地图"
-            setOnClickListener { loadMapPreview(resourceRoot) }
+            text = "加载当前地图"
+            setOnClickListener {
+                stopMapPlayback()
+                ensureMapFiles(resourceRoot)
+                mapCurrentIndex = mapFiles.indexOfFirst { it.nameWithoutExtension.equals(mapNameInput.text.toString().trim(), true) }
+                    .takeIf { it >= 0 } ?: mapCurrentIndex
+                loadMapPreview(resourceRoot)
+            }
         })
         mapStatus = TextView(this).apply {
             text = "尚未加载 MAP"
@@ -461,6 +504,56 @@ class MainActivity : Activity() {
         val mapDir = File(resourceRoot, "Map")
         return mapDir.walkTopDown().firstOrNull { it.isFile && it.extension.equals("map", true) }
             ?.nameWithoutExtension ?: ""
+    }
+
+    private fun ensureMapFiles(resourceRoot: File) {
+        if (mapFiles.isEmpty()) {
+            mapFiles = File(resourceRoot, "Map").walkTopDown()
+                .filter { it.isFile && it.extension.equals("map", true) }
+                .sortedBy { it.nameWithoutExtension.lowercase(Locale.ROOT) }
+                .toList()
+            val selected = mapFiles.indexOfFirst {
+                it.nameWithoutExtension.equals(mapNameInput.text.toString().trim(), true)
+            }
+            mapCurrentIndex = if (selected >= 0) selected else 0
+        }
+    }
+
+    private fun showMapAtCurrentIndex(resourceRoot: File) {
+        ensureMapFiles(resourceRoot)
+        if (mapFiles.isEmpty()) {
+            mapStatus.text = "Map 目录中没有找到 .map 文件"
+            return
+        }
+        mapCurrentIndex = mapCurrentIndex.coerceIn(0, mapFiles.lastIndex)
+        val file = mapFiles[mapCurrentIndex]
+        mapNameInput.setText(file.nameWithoutExtension)
+        mapStatus.text = "地图测试 \${mapCurrentIndex + 1}/\${mapFiles.size}：\${file.name}，正在解析……"
+        loadMapPreview(resourceRoot)
+    }
+
+    private fun startMapPlayback(resourceRoot: File) {
+        ensureMapFiles(resourceRoot)
+        if (mapFiles.isEmpty()) {
+            mapStatus.text = "Map 目录中没有找到 .map 文件"
+            return
+        }
+        mapPlaybackRunning = true
+        showMapAtCurrentIndex(resourceRoot)
+        mapPlaybackHandler.removeCallbacksAndMessages(null)
+        mapPlaybackHandler.postDelayed(object : Runnable {
+            override fun run() {
+                if (!mapPlaybackRunning || mapFiles.isEmpty()) return
+                mapCurrentIndex = (mapCurrentIndex + 1) % mapFiles.size
+                showMapAtCurrentIndex(resourceRoot)
+                mapPlaybackHandler.postDelayed(this, 3500L)
+            }
+        }, 3500L)
+    }
+
+    private fun stopMapPlayback() {
+        mapPlaybackRunning = false
+        mapPlaybackHandler.removeCallbacksAndMessages(null)
     }
 
     private fun loadMapPreview(resourceRoot: File) {
