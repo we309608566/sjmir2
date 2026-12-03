@@ -157,7 +157,8 @@ class MainActivity : Activity() {
 
         root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(20, 24, 20, 16)
+            setPadding(16, 16, 16, 20)
+            clipToPadding = false
         }
         root.addView(TextView(this).apply {
             text = "东夷蛮荒 · 本地资源加载测试"
@@ -397,9 +398,20 @@ class MainActivity : Activity() {
         }
         logScroll.addView(connectionLog)
         root.addView(logScroll, LinearLayout.LayoutParams(
-            ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f
+            ViewGroup.LayoutParams.MATCH_PARENT, 180
         ))
-        setContentView(root)
+        // The diagnostics screen contains several independent test panels.
+        // Put the complete content in a vertical ScrollView so controls below the
+        // map preview remain reachable on short phone displays.
+        val pageScroll = ScrollView(this).apply {
+            isFillViewport = true
+            clipToPadding = false
+            addView(root, ScrollView.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            ))
+        }
+        setContentView(pageScroll)
 
         gameConnection = NativeGameConnection(object : NativeGameConnection.Listener {
             override fun onOpen() {
