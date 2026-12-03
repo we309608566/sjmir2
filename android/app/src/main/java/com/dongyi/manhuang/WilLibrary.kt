@@ -40,7 +40,7 @@ class WilLibrary(private val wil: File, private val wix: File) : AutoCloseable {
         val titleBytes = ByteArray(40)
         file.seek(0L)
         file.readFully(titleBytes)
-        imageTitle = String(titleBytes, Charsets.US_ASCII).trimEnd('\\u0000', ' ')
+        imageTitle = String(titleBytes, Charsets.US_ASCII).trimEnd('\u0000', ' ')
         val magic = titleBytes.copyOfRange(0, 5)
         val isILib = String(magic, Charsets.US_ASCII) == "#ILIB"
 
