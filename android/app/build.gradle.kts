@@ -24,6 +24,13 @@ android {
         jvmTarget = "17"
     }
 
+    packaging {
+        resources {
+            // Netty bundles this non-runtime index in many modules; keep one copy out of the APK.
+            excludes += "/META-INF/INDEX.LIST"
+        }
+    }
+
     sourceSets {
         getByName("main") {
             // Compile the pinned upstream game-server sources as part of the Android app.
