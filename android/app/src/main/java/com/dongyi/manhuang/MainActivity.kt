@@ -225,6 +225,10 @@ class MainActivity : Activity() {
             }
         }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         root.addView(frameButtons)
+        root.addView(Button(this).apply {
+            text = "统计 Prguse 全部帧（定位空白帧）"
+            setOnClickListener { stopFramePlayback(); scanWilFrameQuality(resourceRoot) }
+        })
         frameStatus = TextView(this).apply {
             text = "尚未加载动画帧"
             textSize = 12f
@@ -407,6 +411,62 @@ class MainActivity : Activity() {
         previewHandler.removeCallbacksAndMessages(null)
     }
 
+    private fun findDisplayableFrame(
+        library: WilLibrary,
+        startIndex: Int,
+        direction: Int = 1
+    ): Triple<Int, android.graphics.Bitmap, WilLibrary.FrameInfo>? {
+        if (library.indexEntryCount == 0) return null
+        var index = startIndex.coerceIn(0, library.indexEntryCount - 1)
+        var checked = 0
+        while (checked < library.indexEntryCount) {
+            if (library.hasImage(index)) {
+                try {
+                    val (bitmap, info) = library.decode(index)
+                    // 1x1 records are sentinel/empty slots, not usable animation art.
+                    if (info.width > 1 && info.height > 1) {
+                        val pixels = IntArray(info.width * info.height)
+                        bitmap.getPixels(pixels, 0, info.width, 0, 0, info.width, info.height)
+                        if (pixels.any { (it ushr 24) != 0 }) return Triple(index, bitmap, info)
+                    }
+                    bitmap.recycle()
+                } catch (_: Exception) { }
+            }
+            index = if (direction < 0) {
+                if (index == 0) library.indexEntryCount - 1 else index - 1
+            } else (index + 1) % library.indexEntryCount
+            checked++
+        }
+        return null
+    }
+
+    private fun scanWilFrameQuality(root: File) {
+        val base = wilNameInput.text.toString().trim().ifBlank { "Prguse" }
+        frameStatus.text = "正在逐帧检查 $base.wil，请稍候……"
+        Thread {
+            try {
+                val pair = findWilPair(root, base)
+                val stats = WilLibrary(pair.first, pair.second).use { it.scanFrameStats() }
+                val report = buildString {
+                    appendLine("$base.wil 帧质量统计完成")
+                    appendLine("索引总数：${stats.total}")
+                    appendLine("空索引：${stats.emptyOffsets}")
+                    appendLine("损坏/越界记录：${stats.invalidHeaders}")
+                    appendLine("1 像素宽或高的特殊帧：${stats.onePixelFrames}")
+                    appendLine("小尺寸帧（小于 8 像素）：${stats.tinyFrames}")
+                    appendLine("常规尺寸帧：${stats.normalFrames}")
+                    appendLine("有图像记录但全透明：${stats.transparentFrames}")
+                    appendLine("实际含可见像素：${stats.visibleFrames}")
+                    appendLine("")
+                    appendLine("播放和逐帧浏览会跳过 1 像素帧及全透明帧。")
+                }
+                runOnUiThread { frameStatus.text = report }
+            } catch (e: Exception) {
+                runOnUiThread { frameStatus.text = "帧统计失败：${e.javaClass.simpleName}: ${e.message}" }
+            }
+        }.start()
+    }
+
     private fun scheduleNextPreviewFrame() {
         if (!previewPlaying) return
         val root = previewRoot ?: return
@@ -416,30 +476,18 @@ class MainActivity : Activity() {
             try {
                 val pair = findWilPair(root, base)
                 WilLibrary(pair.first, pair.second).use { library ->
-                    var candidate = current.coerceIn(0, library.indexEntryCount - 1)
-                    var found: Pair<android.graphics.Bitmap, WilLibrary.FrameInfo>? = null
-                    var checked = 0
-                    while (checked < library.indexEntryCount) {
-                        if (library.hasImage(candidate)) {
-                            try {
-                                found = library.decode(candidate)
-                                break
-                            } catch (_: Exception) { }
-                        }
-                        candidate = (candidate + 1) % library.indexEntryCount
-                        checked++
-                    }
-                    val frame = found
+                    val frame = findDisplayableFrame(library, current, 1)
                     runOnUiThread {
                         if (frame != null && previewPlaying) {
-                            wilPreviewImage.setImageBitmap(frame.first)
-                            previewFrameIndex = (candidate + 1) % library.indexEntryCount
-                            frameIndexInput.setText(candidate.toString())
-                            frameStatus.text = "${pair.first.name} · 帧 $candidate / ${library.indexEntryCount - 1} · ${frame.second.width}×${frame.second.height}"
+                            val (index, bitmap, info) = frame
+                            wilPreviewImage.setImageBitmap(bitmap)
+                            previewFrameIndex = (index + 1) % library.indexEntryCount
+                            frameIndexInput.setText(index.toString())
+                            frameStatus.text = "${pair.first.name} · 帧 $index / ${library.indexEntryCount - 1} · ${info.width}×${info.height}"
                             previewHandler.postDelayed({ scheduleNextPreviewFrame() }, 120L)
                         } else if (frame == null) {
                             stopFramePlayback()
-                            frameStatus.text = "该 WIL 文件没有可连续解码的图像帧"
+                            frameStatus.text = "未找到包含可见像素的图像帧"
                         }
                     }
                 }
@@ -476,29 +524,13 @@ class MainActivity : Activity() {
                 val pair = findWilPair(root, wilNameInput.text.toString().trim().ifBlank { "Prguse" })
                 WilLibrary(pair.first, pair.second).use { library ->
                     require(library.indexEntryCount > 0) { "WIL 索引为空" }
-                    var index = requestedIndex.coerceIn(0, library.indexEntryCount - 1)
-                    var found: Pair<android.graphics.Bitmap, WilLibrary.FrameInfo>? = null
-                    var checked = 0
-                    while (checked < library.indexEntryCount) {
-                        if (library.hasImage(index)) {
-                            try {
-                                found = library.decode(index)
-                                break
-                            } catch (_: Exception) { }
-                        }
-                        index = if (direction < 0) {
-                            if (index == 0) library.indexEntryCount - 1 else index - 1
-                        } else {
-                            (index + 1) % library.indexEntryCount
-                        }
-                        checked++
-                    }
-                    val frame = found ?: throw IllegalStateException("该文件没有可解码图像记录")
-                    val shownIndex = index
+                    val frame = findDisplayableFrame(library, requestedIndex, if (direction < 0) -1 else 1)
+                        ?: throw IllegalStateException("该文件没有包含可见像素的有效图像帧")
+                    val (shownIndex, bitmap, info) = frame
                     runOnUiThread {
-                        wilPreviewImage.setImageBitmap(frame.first)
+                        wilPreviewImage.setImageBitmap(bitmap)
                         frameIndexInput.setText(shownIndex.toString())
-                        frameStatus.text = "${pair.first.name} · 帧 $shownIndex / ${library.indexEntryCount - 1} · ${frame.second.width}×${frame.second.height} · 偏移 ${frame.second.drawX},${frame.second.drawY}"
+                        frameStatus.text = "${pair.first.name} · 帧 $shownIndex / ${library.indexEntryCount - 1} · ${info.width}×${info.height} · 偏移 ${info.drawX},${info.drawY}"
                     }
                 }
             } catch (e: Exception) {
