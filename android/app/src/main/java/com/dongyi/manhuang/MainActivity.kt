@@ -8,6 +8,8 @@ import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.os.Environment
+import android.os.Handler
+import android.os.Looper
 import android.provider.Settings
 import android.view.Gravity
 import android.view.ViewGroup
@@ -30,6 +32,13 @@ class MainActivity : Activity() {
     private lateinit var connectionLog: TextView
     private lateinit var resourceScanReport: TextView
     private lateinit var wilPreviewImage: ImageView
+    private lateinit var wilNameInput: EditText
+    private lateinit var frameIndexInput: EditText
+    private lateinit var frameStatus: TextView
+    private val previewHandler = Handler(Looper.getMainLooper())
+    @Volatile private var previewPlaying = false
+    @Volatile private var previewFrameIndex = 0
+    private var previewRoot: File? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -46,6 +55,7 @@ class MainActivity : Activity() {
     }
 
     override fun onDestroy() {
+        stopFramePlayback()
         gameConnection?.close()
         gameConnection = null
         super.onDestroy()
@@ -163,17 +173,68 @@ class MainActivity : Activity() {
             ViewGroup.LayoutParams.MATCH_PARENT, 180
         ))
 
-        root.addView(Button(this).apply {
-            text = "解码并显示首张原版 WIL 素材"
-            setOnClickListener { decodeWilPreview(resourceRoot) }
+        root.addView(TextView(this).apply {
+            text = "WIL 动画帧浏览（可指定资源文件和帧序号）"
+            textSize = 14f
+            setPadding(0, 8, 0, 4)
         })
+        val wilControls = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+        }
+        wilNameInput = EditText(this).apply {
+            setSingleLine(true)
+            setText("Prguse")
+            hint = "WIL 文件名（不含扩展名）"
+            textSize = 13f
+        }
+        wilControls.addView(wilNameInput, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 2f))
+        frameIndexInput = EditText(this).apply {
+            setSingleLine(true)
+            inputType = android.text.InputType.TYPE_CLASS_NUMBER
+            setText("0")
+            hint = "帧序号"
+            textSize = 13f
+        }
+        wilControls.addView(frameIndexInput, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        root.addView(wilControls)
+        val frameButtons = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        frameButtons.addView(Button(this@MainActivity).apply {
+            text = "加载帧"
+            setOnClickListener { stopFramePlayback(); loadSelectedWilFrame(resourceRoot, readFrameIndex()) }
+        }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        frameButtons.addView(Button(this@MainActivity).apply {
+            text = "上一有效帧"
+            setOnClickListener { stopFramePlayback(); loadSelectedWilFrame(resourceRoot, (readFrameIndex() - 1).coerceAtLeast(0), -1) }
+        }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        frameButtons.addView(Button(this@MainActivity).apply {
+            text = "下一有效帧"
+            setOnClickListener { stopFramePlayback(); loadSelectedWilFrame(resourceRoot, readFrameIndex() + 1, 1) }
+        }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        frameButtons.addView(Button(this@MainActivity).apply {
+            text = "播放/停止"
+            setOnClickListener {
+                if (previewPlaying) stopFramePlayback()
+                else {
+                    previewRoot = resourceRoot
+                    previewPlaying = true
+                    previewFrameIndex = readFrameIndex()
+                    scheduleNextPreviewFrame()
+                }
+            }
+        }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        root.addView(frameButtons)
+        frameStatus = TextView(this).apply {
+            text = "尚未加载动画帧"
+            textSize = 12f
+        }
+        root.addView(frameStatus)
         wilPreviewImage = ImageView(this).apply {
             adjustViewBounds = true
             scaleType = ImageView.ScaleType.FIT_CENTER
-            contentDescription = "原版 WIL 素材预览"
+            contentDescription = "原版 WIL 动画帧预览"
         }
         root.addView(wilPreviewImage, LinearLayout.LayoutParams(
-            ViewGroup.LayoutParams.MATCH_PARENT, 220
+            ViewGroup.LayoutParams.MATCH_PARENT, 240
         ))
 
         root.addView(TextView(this).apply {
@@ -337,63 +398,106 @@ class MainActivity : Activity() {
     }
 
 
-    private fun decodeWilPreview(resourceRoot: File) {
-        resourceScanReport.text = "正在识别周年版 WIL/WIX 文件头并解码图像……"
+    private fun readFrameIndex(): Int = frameIndexInput.text.toString().toIntOrNull()?.coerceAtLeast(0) ?: 0
+
+    private fun stopFramePlayback() {
+        previewPlaying = false
+        previewHandler.removeCallbacksAndMessages(null)
+    }
+
+    private fun scheduleNextPreviewFrame() {
+        if (!previewPlaying) return
+        val root = previewRoot ?: return
+        val base = wilNameInput.text.toString().trim().ifBlank { "Prguse" }
+        val current = previewFrameIndex
         Thread {
             try {
-                val allFiles = resourceRoot.walkTopDown().filter { it.isFile }.toList()
-                val wixByBase = allFiles.filter { it.extension.equals("wix", true) }
-                    .associateBy { it.nameWithoutExtension.lowercase() }
-                val wilFiles = allFiles.filter { it.extension.equals("wil", true) }
-                    .sortedWith(compareBy<File> {
-                        when (it.nameWithoutExtension.lowercase()) {
-                            "chsel" -> 0
-                            "prguse" -> 1
-                            else -> 2
+                val pair = findWilPair(root, base)
+                WilLibrary(pair.first, pair.second).use { library ->
+                    var candidate = current.coerceIn(0, library.indexEntryCount - 1)
+                    var found: Pair<android.graphics.Bitmap, WilLibrary.FrameInfo>? = null
+                    var checked = 0
+                    while (checked < library.indexEntryCount) {
+                        if (library.hasImage(candidate)) {
+                            try {
+                                found = library.decode(candidate)
+                                break
+                            } catch (_: Exception) { }
                         }
-                    }.thenByDescending { it.length() })
-
-                var lastError = "没有找到同名 WIL/WIX 文件"
-                var decoded: Pair<android.graphics.Bitmap, String>? = null
-                for (wil in wilFiles) {
-                    val wix = wixByBase[wil.nameWithoutExtension.lowercase()] ?: continue
-                    try {
-                        WilLibrary(wil, wix).use { library ->
-                            val index = (0 until library.indexEntryCount).firstOrNull { library.hasImage(it) }
-                                ?: throw IllegalStateException("索引中没有有效图像记录")
-                            val (bitmap, info) = library.decode(index)
-                            decoded = bitmap to buildString {
-                                appendLine("周年版 WIL/WIX 解码成功")
-                                appendLine("文件：${wil.name} + ${wix.name}")
-                                appendLine("格式标题：${library.imageTitle}")
-                                appendLine("图像索引：$index / ${library.indexEntryCount}")
-                                appendLine("图像尺寸：${info.width} × ${info.height}")
-                                appendLine("绘制偏移：${info.drawX}, ${info.drawY}")
-                                appendLine("调色板颜色数：${library.colorCount}")
-                                appendLine("当前显示的是首个有效图像记录；后续还需验证动画帧序列和地图关联。")
-                            }
-                        }
-                        if (decoded != null) break
-                    } catch (e: Exception) {
-                        lastError = "${wil.name}: ${e.javaClass.simpleName}: ${e.message}"
+                        candidate = (candidate + 1) % library.indexEntryCount
+                        checked++
                     }
-                }
-                val result = decoded
-                runOnUiThread {
-                    if (result != null) {
-                        wilPreviewImage.setImageBitmap(result.first)
-                        resourceScanReport.text = result.second
-                    } else {
-                        resourceScanReport.text = "周年版 WIL/WIX 解码失败：$lastError"
+                    val frame = found
+                    runOnUiThread {
+                        if (frame != null && previewPlaying) {
+                            wilPreviewImage.setImageBitmap(frame.first)
+                            previewFrameIndex = (candidate + 1) % library.indexEntryCount
+                            frameIndexInput.setText(candidate.toString())
+                            frameStatus.text = "${pair.first.name} · 帧 $candidate / ${library.indexEntryCount - 1} · ${frame.second.width}×${frame.second.height}"
+                            previewHandler.postDelayed({ scheduleNextPreviewFrame() }, 120L)
+                        } else if (frame == null) {
+                            stopFramePlayback()
+                            frameStatus.text = "该 WIL 文件没有可连续解码的图像帧"
+                        }
                     }
                 }
             } catch (e: Exception) {
                 runOnUiThread {
-                    resourceScanReport.text = "资源解析异常：${e.javaClass.simpleName}: ${e.message}"
+                    stopFramePlayback()
+                    frameStatus.text = "播放失败：${e.javaClass.simpleName}: ${e.message}"
                 }
             }
         }.start()
     }
+
+    private fun findWilPair(root: File, baseName: String): Pair<File, File> {
+        val matches = root.walkTopDown().filter { it.isFile &&
+            it.nameWithoutExtension.equals(baseName, ignoreCase = true) }.toList()
+        val wil = matches.firstOrNull { it.extension.equals("wil", true) }
+            ?: throw IllegalArgumentException("找不到 $baseName.wil")
+        val wix = matches.firstOrNull { it.extension.equals("wix", true) }
+            ?: throw IllegalArgumentException("找不到 $baseName.wix")
+        return wil to wix
+    }
+
+    private fun loadSelectedWilFrame(root: File, requestedIndex: Int, direction: Int = 0) {
+        frameStatus.text = "正在读取 ${wilNameInput.text} 第 $requestedIndex 帧……"
+        Thread {
+            try {
+                val pair = findWilPair(root, wilNameInput.text.toString().trim().ifBlank { "Prguse" })
+                WilLibrary(pair.first, pair.second).use { library ->
+                    require(library.indexEntryCount > 0) { "WIL 索引为空" }
+                    var index = requestedIndex.coerceIn(0, library.indexEntryCount - 1)
+                    var found: Pair<android.graphics.Bitmap, WilLibrary.FrameInfo>? = null
+                    var checked = 0
+                    while (checked < library.indexEntryCount) {
+                        if (library.hasImage(index)) {
+                            try {
+                                found = library.decode(index)
+                                break
+                            } catch (_: Exception) { }
+                        }
+                        index = if (direction < 0) {
+                            if (index == 0) library.indexEntryCount - 1 else index - 1
+                        } else {
+                            (index + 1) % library.indexEntryCount
+                        }
+                        checked++
+                    }
+                    val frame = found ?: throw IllegalStateException("该文件没有可解码图像记录")
+                    val shownIndex = index
+                    runOnUiThread {
+                        wilPreviewImage.setImageBitmap(frame.first)
+                        frameIndexInput.setText(shownIndex.toString())
+                        frameStatus.text = "${pair.first.name} · 帧 $shownIndex / ${library.indexEntryCount - 1} · ${frame.second.width}×${frame.second.height} · 偏移 ${frame.second.drawX},${frame.second.drawY}"
+                    }
+                }
+            } catch (e: Exception) {
+                runOnUiThread { frameStatus.text = "读取失败：${e.javaClass.simpleName}: ${e.message}" }
+            }
+        }.start()
+    }
+
 
     private fun appendConnectionLog(line: String) {
         if (!::connectionLog.isInitialized) return
