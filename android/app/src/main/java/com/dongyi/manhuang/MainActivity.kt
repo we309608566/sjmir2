@@ -13,11 +13,13 @@ import android.os.Looper
 import android.provider.Settings
 import android.view.Gravity
 import android.view.ViewGroup
+import android.widget.ArrayAdapter
 import android.widget.Button
 import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.ImageView
 import android.widget.ScrollView
+import android.widget.Spinner
 import android.widget.TextView
 import java.io.File
 import java.util.Locale
@@ -40,6 +42,16 @@ class MainActivity : Activity() {
     private lateinit var mapSmallTileBaseInput: EditText
     private lateinit var mapStatus: TextView
     private lateinit var mapPreviewImage: ImageView
+    private lateinit var characterWilInput: EditText
+    private lateinit var characterDirectionInput: EditText
+    private lateinit var characterGenderInput: EditText
+    private lateinit var characterActionSpinner: Spinner
+    private lateinit var characterPreviewImage: ImageView
+    private lateinit var characterStatus: TextView
+    private val characterPlaybackHandler = Handler(Looper.getMainLooper())
+    @Volatile private var characterPlaybackRunning = false
+    @Volatile private var characterPlaybackFrame = 0
+    private var characterPlaybackRoot: File? = null
     private val previewHandler = Handler(Looper.getMainLooper())
     private val mapPlaybackHandler = Handler(Looper.getMainLooper())
     private var mapFiles: List<File> = emptyList()
@@ -68,6 +80,7 @@ class MainActivity : Activity() {
     override fun onDestroy() {
         stopFramePlayback()
         stopMapPlayback()
+        stopCharacterPlayback()
         gameConnection?.close()
         gameConnection = null
         super.onDestroy()
@@ -252,6 +265,72 @@ class MainActivity : Activity() {
         }
         root.addView(wilPreviewImage, LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, 240
+        ))
+
+        root.addView(TextView(this).apply {
+            text = "原版角色动作预览（Delphi HA 八方向帧序列）"
+            textSize = 15f
+            setPadding(0, 12, 0, 4)
+        })
+        val characterControls = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        characterWilInput = EditText(this).apply {
+            setSingleLine(true); setText("Hum"); hint = "角色 WIL"; textSize = 12f
+        }
+        characterControls.addView(characterWilInput, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1.2f))
+        characterActionSpinner = Spinner(this).apply {
+            adapter = ArrayAdapter(this@MainActivity, android.R.layout.simple_spinner_item,
+                CharacterAnimationSpec.actions.map { it.label }).also {
+                it.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item)
+            }
+        }
+        characterControls.addView(characterActionSpinner, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1.5f))
+        characterDirectionInput = EditText(this).apply {
+            setSingleLine(true); inputType = android.text.InputType.TYPE_CLASS_NUMBER
+            setText("0"); hint = "方向0-7"; textSize = 12f
+        }
+        characterControls.addView(characterDirectionInput, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 0.7f))
+        characterGenderInput = EditText(this).apply {
+            setSingleLine(true); inputType = android.text.InputType.TYPE_CLASS_NUMBER
+            setText("0"); hint = "性别0/1"; textSize = 12f
+        }
+        characterControls.addView(characterGenderInput, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 0.7f))
+        root.addView(characterControls)
+
+        val characterButtons = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        characterButtons.addView(Button(this@MainActivity).apply {
+            text = "显示动作帧"
+            setOnClickListener { stopCharacterPlayback(); loadCharacterFrame(resourceRoot) }
+        }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        characterButtons.addView(Button(this@MainActivity).apply {
+            text = "播放动作"
+            setOnClickListener { startCharacterPlayback(resourceRoot) }
+        }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        characterButtons.addView(Button(this@MainActivity).apply {
+            text = "停止"
+            setOnClickListener { stopCharacterPlayback() }
+        }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        characterButtons.addView(Button(this@MainActivity).apply {
+            text = "切换方向"
+            setOnClickListener {
+                val next = ((characterDirectionInput.text.toString().toIntOrNull() ?: 0) + 1) % 8
+                characterDirectionInput.setText(next.toString())
+                stopCharacterPlayback()
+                loadCharacterFrame(resourceRoot)
+            }
+        }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        root.addView(characterButtons)
+        characterStatus = TextView(this).apply {
+            text = "待加载 Hum.wil：先显示站立动作，再测试行走/跑步"
+            textSize = 12f; setTextIsSelectable(true); setPadding(0, 6, 0, 6)
+        }
+        root.addView(characterStatus)
+        characterPreviewImage = ImageView(this).apply {
+            adjustViewBounds = true
+            scaleType = ImageView.ScaleType.FIT_CENTER
+            contentDescription = "原版角色动作帧预览"
+        }
+        root.addView(characterPreviewImage, LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, 260
         ))
 
         root.addView(TextView(this).apply {
@@ -732,6 +811,116 @@ class MainActivity : Activity() {
         }.start()
     }
 
+
+    private fun selectedCharacterAction(): CharacterAnimationSpec.Action =
+        CharacterAnimationSpec.actions.getOrElse(characterActionSpinner.selectedItemPosition) {
+            CharacterAnimationSpec.actions.first()
+        }
+
+    private fun selectedCharacterDirection(): Int =
+        (characterDirectionInput.text.toString().toIntOrNull() ?: 0).coerceIn(0, 7)
+
+    private fun selectedCharacterGender(): Int =
+        (characterGenderInput.text.toString().toIntOrNull() ?: 0).coerceIn(0, 1)
+
+    private fun findCharacterDisplayableFrame(
+        library: WilLibrary,
+        action: CharacterAnimationSpec.Action,
+        direction: Int,
+        gender: Int,
+        requestedFrame: Int
+    ): Triple<Int, android.graphics.Bitmap, WilLibrary.FrameInfo>? {
+        for (step in 0 until action.frameCount) {
+            val localFrame = (requestedFrame + step) % action.frameCount
+            val imageIndex = CharacterAnimationSpec.frameIndex(action, direction, localFrame, gender)
+            if (!library.hasImage(imageIndex)) continue
+            try {
+                val (bitmap, info) = library.decode(imageIndex)
+                val pixels = IntArray(info.width * info.height)
+                bitmap.getPixels(pixels, 0, info.width, 0, 0, info.width, info.height)
+                if (pixels.any { (it ushr 24) != 0 }) return Triple(imageIndex, bitmap, info)
+                bitmap.recycle()
+            } catch (_: Exception) { }
+        }
+        return null
+    }
+
+    private fun loadCharacterFrame(resourceRoot: File) {
+        val base = characterWilInput.text.toString().trim().ifBlank { "Hum" }
+        val action = selectedCharacterAction()
+        val direction = selectedCharacterDirection()
+        val gender = selectedCharacterGender()
+        characterStatus.text = "正在读取 $base.wil：${action.label}，方向 $direction，性别偏移 $gender……"
+        Thread {
+            try {
+                val pair = findWilPair(File(resourceRoot, "Data"), base)
+                val frame = WilLibrary(pair.first, pair.second).use { library ->
+                    findCharacterDisplayableFrame(library, action, direction, gender, 0)
+                        ?: throw IllegalStateException("该动作区间没有可显示帧，请核对 Hum.wil 版本或方向/性别参数")
+                }
+                runOnUiThread {
+                    characterPreviewImage.setImageBitmap(frame.second)
+                    characterStatus.text = "${pair.first.name} · ${action.label} · 方向 $direction · 帧索引 ${frame.first} · ${frame.third.width}×${frame.third.height} · 绘制偏移 ${frame.third.drawX},${frame.third.drawY}"
+                }
+            } catch (e: Exception) {
+                runOnUiThread { characterStatus.text = "角色帧读取失败：${e.javaClass.simpleName}: ${e.message}" }
+            }
+        }.start()
+    }
+
+    private fun startCharacterPlayback(resourceRoot: File) {
+        stopCharacterPlayback()
+        characterPlaybackRoot = resourceRoot
+        characterPlaybackFrame = 0
+        characterPlaybackRunning = true
+        scheduleNextCharacterFrame()
+    }
+
+    private fun stopCharacterPlayback() {
+        characterPlaybackRunning = false
+        characterPlaybackHandler.removeCallbacksAndMessages(null)
+    }
+
+    private fun scheduleNextCharacterFrame() {
+        if (!characterPlaybackRunning) return
+        val root = characterPlaybackRoot ?: return
+        val base = characterWilInput.text.toString().trim().ifBlank { "Hum" }
+        val action = selectedCharacterAction()
+        val direction = selectedCharacterDirection()
+        val gender = selectedCharacterGender()
+        val requestedFrame = characterPlaybackFrame
+        Thread {
+            try {
+                val pair = findWilPair(File(root, "Data"), base)
+                val frame = WilLibrary(pair.first, pair.second).use { library ->
+                    findCharacterDisplayableFrame(library, action, direction, gender, requestedFrame)
+                }
+                runOnUiThread {
+                    if (!characterPlaybackRunning) {
+                        frame?.second?.recycle()
+                        return@runOnUiThread
+                    }
+                    if (frame == null) {
+                        stopCharacterPlayback()
+                        characterStatus.text = "动作区间没有可显示帧：${action.label}，请检查资源文件和帧序列"
+                        return@runOnUiThread
+                    }
+                    characterPreviewImage.setImageBitmap(frame.second)
+                    characterStatus.text = "${pair.first.name} · ${action.label} · 方向 $direction · 帧索引 ${frame.first} · ${frame.third.width}×${frame.third.height}"
+                    characterPlaybackFrame = (requestedFrame + 1) % action.frameCount
+                    characterPlaybackHandler.postDelayed(
+                        { scheduleNextCharacterFrame() },
+                        action.frameDurationMs.toLong().coerceAtLeast(50L)
+                    )
+                }
+            } catch (e: Exception) {
+                runOnUiThread {
+                    stopCharacterPlayback()
+                    characterStatus.text = "角色动作播放失败：${e.javaClass.simpleName}: ${e.message}"
+                }
+            }
+        }.start()
+    }
 
     private fun appendConnectionLog(line: String) {
         if (!::connectionLog.isInitialized) return
