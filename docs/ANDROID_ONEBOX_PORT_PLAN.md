@@ -238,3 +238,18 @@ android/
 - 尚未把上游完整工程移植到 Android。
 - 尚未完成 Android APK 构建或设备验证。
 - 尚未使用用户本地十周年资源完成真机兼容性测试。
+
+## 10. 数据库适配方案更新（基于上游驱动现状复核）
+
+第一轮方案曾把“改写为 Android SQLiteDatabase”列为首选。进一步核查 Xerial 官方当前文档后，发现现代 `sqlite-jdbc` 已提供 Android API 24+ 原生库支持，并提供 `natives-android` classifier；官方要求将其中的 native libraries 映射到 Android `jniLibs` ABI 目录。
+
+因此，实施顺序调整为：
+1. 先在 Android 构建中试验 Xerial 的 `without-natives` + `natives-android` classifier，并通过 Gradle task 将 `aarch64/arm/x86/x86_64` 映射到 `arm64-v8a/armeabi/x86/x86_64` 的 JNI 目录（只保留目标设备需要的 ABI）。
+2. 使用 Android 真机执行 JDBC driver load、schema 初始化、CSV 导入、注册/登录、角色保存/恢复等测试。
+3. 若目标 ABI/API 上有问题，再退回 Android SQLiteDatabase 适配器；不在未实测前重写现有 DAO。
+
+这比立即重写全部 JDBC DAO 更能保留 jootm2 现有成熟数据库逻辑。当前上游使用的 `sqlite-jdbc 3.46.1.0` 不应被直接视为 Android 已验证版本；需要单独升级并实测。参考：Xerial 官方 Android 使用说明与 classifier 文档：
+- https://github.com/xerial/sqlite-jdbc/blob/master/USAGE.md
+- https://github.com/xerial/sqlite-jdbc/releases
+
+此更新是技术路线修订，不代表 SQLite 已在 Android 上运行成功。
