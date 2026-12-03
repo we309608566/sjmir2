@@ -2,9 +2,11 @@ plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
 }
+
 android {
     namespace = "com.dongyi.manhuang"
     compileSdk = 35
+
     defaultConfig {
         applicationId = "com.dongyi.manhuang"
         minSdk = 26
@@ -12,20 +14,24 @@ android {
         versionCode = 1
         versionName = "0.1.0"
     }
+
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
-    kotlinOptions { jvmTarget = "17" }
-}
 
-sourceSets {
-    getByName("main") {
-        // Compile the pinned upstream game-server sources as part of the Android app.
-        java.srcDir("../../third_party/jootm2/src/main/java")
-        // Bundle upstream HTML5 client and server game-data templates/configs as APK assets.
-        assets.srcDir("../../third_party/jootm2/frontend")
-        assets.srcDir("../../third_party/jootm2/gamedata")
+    kotlinOptions {
+        jvmTarget = "17"
+    }
+
+    sourceSets {
+        getByName("main") {
+            // Compile the pinned upstream game-server sources as part of the Android app.
+            java.srcDir("../../third_party/jootm2/src/main/java")
+            // Bundle upstream HTML5 client and server game-data templates/configs as APK assets.
+            assets.srcDir("../../third_party/jootm2/frontend")
+            assets.srcDir("../../third_party/jootm2/gamedata")
+        }
     }
 }
 
