@@ -41,7 +41,7 @@ jobs:
 
           if gh release view latest --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             gh release view latest --repo "$GITHUB_REPOSITORY" --json assets -q '.assets[].name' \
-              | grep -Ei '\\.apk$' \
+              | grep -Ei '\.apk$' \
               | while IFS= read -r asset; do
                   gh release delete-asset latest "$asset" --yes --repo "$GITHUB_REPOSITORY"
                 done
