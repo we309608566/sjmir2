@@ -8,7 +8,7 @@ permissions:
   contents: write
 concurrency:
   group: android-build-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 jobs:
   assemble:
@@ -29,12 +29,7 @@ jobs:
           gradle-version: "8.9"
       - name: Build debug APK
         run: gradle -p android assembleDebug
-      - uses: actions/upload-artifact@v4
-        with:
-          name: dongyi-manhuang-debug-apk
-          path: android/app/build/outputs/apk/debug/app-debug.apk
-          if-no-files-found: error
-      - name: Publish versioned APK and preserve release history
+      - name: Publish or replace latest APK
         if: github.event_name == 'push' && github.ref == 'refs/heads/android-onebox-bootstrap'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -42,8 +37,18 @@ jobs:
           VERSION_NAME=$(grep -oP 'versionName = "\K[^"]+' android/app/build.gradle.kts)
           APK_NAME="东夷蛮荒-v${VERSION_NAME}.apk"
           cp android/app/build/outputs/apk/debug/app-debug.apk "$APK_NAME"
-          TAG="android-build-${{ github.run_number }}"
-          gh release create "$TAG" "$APK_NAME" \
-            --repo "$GITHUB_REPOSITORY" \
-            --title "东夷蛮荒 v${VERSION_NAME}" \
-            --notes "Version ${VERSION_NAME}; build ${{ github.run_number }}; commit ${{ github.sha }}"
+          NOTES="Version ${VERSION_NAME}; build ${{ github.run_number }}; commit ${{ github.sha }}"
+
+          if gh release view latest --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release view latest --repo "$GITHUB_REPOSITORY" --json assets -q '.assets[].name' \
+              | grep -Ei '\\.apk$' \
+              | while IFS= read -r asset; do
+                  gh release delete-asset latest "$asset" --yes --repo "$GITHUB_REPOSITORY"
+                done
+            gh release upload latest "$APK_NAME" --clobber --repo "$GITHUB_REPOSITORY"
+            gh release edit latest --repo "$GITHUB_REPOSITORY" \
+              --title "东夷蛮荒 v${VERSION_NAME}" --notes "$NOTES"
+          else
+            gh release create latest "$APK_NAME" --repo "$GITHUB_REPOSITORY" \
+              --title "东夷蛮荒 v${VERSION_NAME}" --notes "$NOTES"
+          fi
