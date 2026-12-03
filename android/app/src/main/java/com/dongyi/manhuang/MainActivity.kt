@@ -39,6 +39,8 @@ class MainActivity : Activity() {
     @Volatile private var previewPlaying = false
     @Volatile private var previewFrameIndex = 0
     private var previewRoot: File? = null
+    @Volatile private var cachedWilBase: String = ""
+    @Volatile private var cachedWilPair: Pair<File, File>? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -450,14 +452,21 @@ class MainActivity : Activity() {
         }.start()
     }
 
+    @Synchronized
     private fun findWilPair(root: File, baseName: String): Pair<File, File> {
+        val cached = cachedWilPair
+        if (cachedWilBase.equals(baseName, true) && cached != null &&
+            cached.first.isFile && cached.second.isFile) return cached
         val matches = root.walkTopDown().filter { it.isFile &&
             it.nameWithoutExtension.equals(baseName, ignoreCase = true) }.toList()
         val wil = matches.firstOrNull { it.extension.equals("wil", true) }
             ?: throw IllegalArgumentException("找不到 $baseName.wil")
         val wix = matches.firstOrNull { it.extension.equals("wix", true) }
             ?: throw IllegalArgumentException("找不到 $baseName.wix")
-        return wil to wix
+        return (wil to wix).also {
+            cachedWilBase = baseName
+            cachedWilPair = it
+        }
     }
 
     private fun loadSelectedWilFrame(root: File, requestedIndex: Int, direction: Int = 0) {
