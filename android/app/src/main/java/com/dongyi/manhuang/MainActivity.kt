@@ -338,25 +338,58 @@ class MainActivity : Activity() {
 
 
     private fun decodeWilPreview(resourceRoot: File) {
-        resourceScanReport.text = "正在解析 WIL/WIX 索引并解码图像……"
+        resourceScanReport.text = "正在识别周年版 WIL/WIX 文件头并解码图像……"
         Thread {
             try {
-                val preview = LegacyWilDecoder.findFirstPreview(resourceRoot)
+                val allFiles = resourceRoot.walkTopDown().filter { it.isFile }.toList()
+                val wixByBase = allFiles.filter { it.extension.equals("wix", true) }
+                    .associateBy { it.nameWithoutExtension.lowercase() }
+                val wilFiles = allFiles.filter { it.extension.equals("wil", true) }
+                    .sortedWith(compareBy<File> {
+                        when (it.nameWithoutExtension.lowercase()) {
+                            "chsel" -> 0
+                            "prguse" -> 1
+                            else -> 2
+                        }
+                    }.thenByDescending { it.length() })
+
+                var lastError = "没有找到同名 WIL/WIX 文件"
+                var decoded: Pair<android.graphics.Bitmap, String>? = null
+                for (wil in wilFiles) {
+                    val wix = wixByBase[wil.nameWithoutExtension.lowercase()] ?: continue
+                    try {
+                        WilLibrary(wil, wix).use { library ->
+                            val index = (0 until library.indexEntryCount).firstOrNull { library.hasImage(it) }
+                                ?: throw IllegalStateException("索引中没有有效图像记录")
+                            val (bitmap, info) = library.decode(index)
+                            decoded = bitmap to buildString {
+                                appendLine("周年版 WIL/WIX 解码成功")
+                                appendLine("文件：${wil.name} + ${wix.name}")
+                                appendLine("格式标题：${library.imageTitle}")
+                                appendLine("图像索引：$index / ${library.indexEntryCount}")
+                                appendLine("图像尺寸：${info.width} × ${info.height}")
+                                appendLine("绘制偏移：${info.drawX}, ${info.drawY}")
+                                appendLine("调色板颜色数：${library.colorCount}")
+                                appendLine("当前显示的是首个有效图像记录；后续还需验证动画帧序列和地图关联。")
+                            }
+                        }
+                        if (decoded != null) break
+                    } catch (e: Exception) {
+                        lastError = "${wil.name}: ${e.javaClass.simpleName}: ${e.message}"
+                    }
+                }
+                val result = decoded
                 runOnUiThread {
-                    wilPreviewImage.setImageBitmap(preview.bitmap)
-                    resourceScanReport.text = buildString {
-                        appendLine("WIL/WIX 解码成功")
-                        appendLine("文件：${preview.wilName} + ${preview.wixName}")
-                        appendLine("图像索引：${preview.imageIndex} / ${preview.imageCount}")
-                        appendLine("图像尺寸：${preview.width} × ${preview.height}")
-                        appendLine("WIL 标题：${preview.title}")
-                        appendLine("调色板：${preview.colorCount} 色，${preview.paletteSize} 字节")
-                        appendLine("注意：此为首个可验证图像记录的解码预览，透明色和方向仍需对照原版截图校验。")
+                    if (result != null) {
+                        wilPreviewImage.setImageBitmap(result.first)
+                        resourceScanReport.text = result.second
+                    } else {
+                        resourceScanReport.text = "周年版 WIL/WIX 解码失败：$lastError"
                     }
                 }
             } catch (e: Exception) {
                 runOnUiThread {
-                    resourceScanReport.text = "WIL/WIX 解码失败：${e.javaClass.simpleName}: ${e.message}"
+                    resourceScanReport.text = "资源解析异常：${e.javaClass.simpleName}: ${e.message}"
                 }
             }
         }.start()
