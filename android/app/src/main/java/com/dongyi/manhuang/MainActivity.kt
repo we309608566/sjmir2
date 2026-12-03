@@ -16,6 +16,8 @@ import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
+import java.io.File
+import java.util.Locale
 
 class MainActivity : Activity() {
     private lateinit var root: LinearLayout
@@ -25,6 +27,7 @@ class MainActivity : Activity() {
     private lateinit var serverAddress: EditText
     private lateinit var connectionStatus: TextView
     private lateinit var connectionLog: TextView
+    private lateinit var resourceScanReport: TextView
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -115,10 +118,10 @@ class MainActivity : Activity() {
 
     private fun renderResourceDiagnostics() {
         gameConnection?.close()
-        val resourceRoot = java.io.File("/storage/emulated/0/mir2")
-        val data = java.io.File(resourceRoot, "Data")
-        val map = java.io.File(resourceRoot, "Map")
-        val wav = java.io.File(resourceRoot, "Wav")
+        val resourceRoot = File("/storage/emulated/0/mir2")
+        val data = File(resourceRoot, "Data")
+        val map = File(resourceRoot, "Map")
+        val wav = File(resourceRoot, "Wav")
         val report = buildString {
             appendLine("文件访问权限：已授予")
             appendLine("资源目录：${resourceRoot.absolutePath}")
@@ -133,14 +136,30 @@ class MainActivity : Activity() {
             setPadding(20, 24, 20, 16)
         }
         root.addView(TextView(this).apply {
-            text = "东夷蛮荒 · 原生服务器连接测试"
+            text = "东夷蛮荒 · 本地资源加载测试"
             textSize = 21f
         })
         root.addView(TextView(this).apply {
             text = report
             textSize = 13f
-            setPadding(0, 12, 0, 12)
+            setPadding(0, 12, 0, 8)
         })
+
+        root.addView(Button(this).apply {
+            text = "扫描本地资源文件"
+            setOnClickListener { scanLocalResources(resourceRoot) }
+        })
+        resourceScanReport = TextView(this).apply {
+            text = "资源扫描：尚未执行"
+            textSize = 12f
+            setTextIsSelectable(true)
+            setPadding(4, 8, 4, 12)
+        }
+        val scanScroll = ScrollView(this)
+        scanScroll.addView(resourceScanReport)
+        root.addView(scanScroll, LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, 180
+        ))
 
         root.addView(TextView(this).apply {
             text = "Termux 本机服务器 WebSocket 地址"
@@ -162,7 +181,7 @@ class MainActivity : Activity() {
         }
         root.addView(connectionStatus)
 
-        val connectButton = Button(this).apply {
+        root.addView(Button(this).apply {
             text = "连接 Termux 服务端"
             setOnClickListener {
                 val address = serverAddress.text.toString().trim()
@@ -174,37 +193,32 @@ class MainActivity : Activity() {
                     gameConnection?.connect(address)
                 }
             }
-        }
-        root.addView(connectButton)
-
-        val pingButton = Button(this).apply {
+        })
+        root.addView(Button(this).apply {
             text = "发送 ping 测试"
             setOnClickListener {
                 val sent = gameConnection?.send("ping") == true
                 appendConnectionLog(if (sent) "已发送：ping" else "发送失败：WebSocket 未连接")
             }
-        }
-        root.addView(pingButton)
-
-        val disconnectButton = Button(this).apply {
+        })
+        root.addView(Button(this).apply {
             text = "断开连接"
             setOnClickListener {
                 gameConnection?.close()
                 connectionStatus.text = "状态：已断开"
                 appendConnectionLog("主动断开连接")
             }
-        }
-        root.addView(disconnectButton)
+        })
 
-        val scroll = ScrollView(this)
+        val logScroll = ScrollView(this)
         connectionLog = TextView(this).apply {
             text = "通信日志：\n"
             textSize = 12f
             setTextIsSelectable(true)
             setPadding(8, 8, 8, 8)
         }
-        scroll.addView(connectionLog)
-        root.addView(scroll, LinearLayout.LayoutParams(
+        logScroll.addView(connectionLog)
+        root.addView(logScroll, LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f
         ))
         setContentView(root)
@@ -218,7 +232,6 @@ class MainActivity : Activity() {
                     appendConnectionLog(if (sent) "自动发送：{\"type\":\"ping\"}" else "ping 发送失败")
                 }
             }
-
             override fun onMessage(text: String) {
                 runOnUiThread {
                     appendConnectionLog("服务端 → 客户端：$text")
@@ -227,14 +240,12 @@ class MainActivity : Activity() {
                     }
                 }
             }
-
             override fun onClosed(reason: String) {
                 runOnUiThread {
                     connectionStatus.text = "状态：连接已关闭"
                     appendConnectionLog("连接关闭：$reason")
                 }
             }
-
             override fun onFailure(error: String) {
                 runOnUiThread {
                     connectionStatus.text = "状态：连接失败"
@@ -243,6 +254,71 @@ class MainActivity : Activity() {
             }
         })
         diagnosticsRendered = true
+    }
+
+    private fun scanLocalResources(resourceRoot: File) {
+        resourceScanReport.text = "正在扫描 Data / Map / Wav，请稍候……"
+        Thread {
+            try {
+                val allFiles = ArrayList<File>()
+                val stack = ArrayDeque<File>()
+                stack.add(resourceRoot)
+                while (stack.isNotEmpty()) {
+                    val dir = stack.removeLast()
+                    val children = dir.listFiles() ?: continue
+                    for (child in children) {
+                        if (child.isDirectory) stack.add(child)
+                        else if (child.isFile) allFiles.add(child)
+                    }
+                }
+
+                fun ext(file: File) = file.extension.lowercase(Locale.ROOT)
+                val wil = allFiles.filter { ext(it) == "wil" }
+                val wix = allFiles.filter { ext(it) == "wix" }
+                val maps = allFiles.filter { ext(it) == "map" }
+                val wavs = allFiles.filter { ext(it) == "wav" }
+                val wilBases = wil.map { it.nameWithoutExtension.lowercase(Locale.ROOT) }.toSet()
+                val wixBases = wix.map { it.nameWithoutExtension.lowercase(Locale.ROOT) }.toSet()
+                val paired = wilBases.intersect(wixBases).sorted()
+                val wilOnly = wilBases - wixBases
+                val wixOnly = wixBases - wilBases
+                val totalBytes = allFiles.sumOf { it.length() }
+                val largest = allFiles.filter {
+                    val e = ext(it)
+                    e == "wil" || e == "wix" || e == "map"
+                }.sortedByDescending { it.length() }.take(12)
+
+                val result = buildString {
+                    appendLine("扫描完成：共 ${allFiles.size} 个文件")
+                    appendLine("资源总大小：${totalBytes / (1024 * 1024)} MB")
+                    appendLine("WIL：${wil.size} 个；WIX：${wix.size} 个；MAP：${maps.size} 个；WAV：${wavs.size} 个")
+                    appendLine("同名 WIL/WIX 配对：${paired.size} 组")
+                    appendLine("只有 WIL：${wilOnly.size} 组；只有 WIX：${wixOnly.size} 组")
+                    if (paired.isNotEmpty()) {
+                        appendLine("")
+                        appendLine("已配对资源索引（前 30 组）：")
+                        paired.take(30).forEach { appendLine("  $it.wil + $it.wix") }
+                    }
+                    if (largest.isNotEmpty()) {
+                        appendLine("")
+                        appendLine("较大的资源文件（前 12 个）：")
+                        largest.forEach {
+                            appendLine("  ${it.relativeTo(resourceRoot).path}  ${it.length() / 1024} KB")
+                        }
+                    }
+                    if (maps.isNotEmpty()) {
+                        appendLine("")
+                        appendLine("地图文件（前 30 个）：")
+                        maps.take(30).forEach {
+                            appendLine("  ${it.relativeTo(resourceRoot).path}  ${it.length()} bytes")
+                        }
+                    }
+                }
+                runOnUiThread { resourceScanReport.text = result }
+            } catch (e: Exception) {
+                runOnUiThread { resourceScanReport.text = "扫描失败：${e.javaClass.simpleName}: ${e.message}" }
+            }
+        }.start()
     }
 
     private fun appendConnectionLog(line: String) {
