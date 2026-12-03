@@ -35,6 +35,11 @@ class MainActivity : Activity() {
     private lateinit var wilNameInput: EditText
     private lateinit var frameIndexInput: EditText
     private lateinit var frameStatus: TextView
+    private lateinit var mapNameInput: EditText
+    private lateinit var mapTileBaseInput: EditText
+    private lateinit var mapSmallTileBaseInput: EditText
+    private lateinit var mapStatus: TextView
+    private lateinit var mapPreviewImage: ImageView
     private val previewHandler = Handler(Looper.getMainLooper())
     @Volatile private var previewPlaying = false
     @Volatile private var previewFrameIndex = 0
@@ -244,6 +249,54 @@ class MainActivity : Activity() {
         ))
 
         root.addView(TextView(this).apply {
+            text = "原版 MAP 地图预览（地面层 + 中层）"
+            textSize = 15f
+            setPadding(0, 12, 0, 4)
+        })
+        mapNameInput = EditText(this).apply {
+            setSingleLine(true)
+            setText(findFirstMapBase(resourceRoot))
+            hint = "Map 文件名（不含 .map）"
+            textSize = 13f
+        }
+        root.addView(mapNameInput)
+        val mapTilesRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        mapTileBaseInput = EditText(this).apply {
+            setSingleLine(true)
+            setText("Tiles")
+            hint = "地面 WIL"
+            textSize = 12f
+        }
+        mapTilesRow.addView(mapTileBaseInput, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        mapSmallTileBaseInput = EditText(this).apply {
+            setSingleLine(true)
+            setText("SmTiles")
+            hint = "中层 WIL"
+            textSize = 12f
+        }
+        mapTilesRow.addView(mapSmallTileBaseInput, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        root.addView(mapTilesRow)
+        root.addView(Button(this).apply {
+            text = "解析并显示原版地图"
+            setOnClickListener { loadMapPreview(resourceRoot) }
+        })
+        mapStatus = TextView(this).apply {
+            text = "尚未加载 MAP"
+            textSize = 12f
+            setTextIsSelectable(true)
+            setPadding(0, 6, 0, 6)
+        }
+        root.addView(mapStatus)
+        mapPreviewImage = ImageView(this).apply {
+            adjustViewBounds = true
+            scaleType = ImageView.ScaleType.FIT_CENTER
+            contentDescription = "原版 MAP 地图图块预览"
+        }
+        root.addView(mapPreviewImage, LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, 300
+        ))
+
+        root.addView(TextView(this).apply {
             text = "Termux 本机服务器 WebSocket 地址"
             textSize = 14f
         })
@@ -403,6 +456,41 @@ class MainActivity : Activity() {
         }.start()
     }
 
+
+    private fun findFirstMapBase(resourceRoot: File): String {
+        val mapDir = File(resourceRoot, "Map")
+        return mapDir.walkTopDown().firstOrNull { it.isFile && it.extension.equals("map", true) }
+            ?.nameWithoutExtension ?: ""
+    }
+
+    private fun loadMapPreview(resourceRoot: File) {
+        val requested = mapNameInput.text.toString().trim().removeSuffix(".map").removeSuffix(".MAP")
+        val mapDir = File(resourceRoot, "Map")
+        mapStatus.text = "正在解析地图 $requested.map 并读取原版地砖……"
+        Thread {
+            try {
+                val mapFile = mapDir.walkTopDown().firstOrNull {
+                    it.isFile && it.extension.equals("map", true) &&
+                        (requested.isBlank() || it.nameWithoutExtension.equals(requested, true))
+                } ?: throw IllegalArgumentException("Map 目录中找不到 $requested.map")
+                val result = MapTileRenderer.render(
+                    mapFile,
+                    File(resourceRoot, "Data"),
+                    mapTileBaseInput.text.toString().trim().ifBlank { "Tiles" },
+                    mapSmallTileBaseInput.text.toString().trim().ifBlank { "SmTiles" }
+                )
+                runOnUiThread {
+                    mapPreviewImage.setImageBitmap(result.bitmap)
+                    mapStatus.text = result.summary
+                    mapNameInput.setText(mapFile.nameWithoutExtension)
+                }
+            } catch (e: Exception) {
+                runOnUiThread {
+                    mapStatus.text = "地图加载失败：${e.javaClass.simpleName}: ${e.message}"
+                }
+            }
+        }.start()
+    }
 
     private fun readFrameIndex(): Int = frameIndexInput.text.toString().toIntOrNull()?.coerceAtLeast(0) ?: 0
 
