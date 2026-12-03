@@ -114,6 +114,51 @@ class WilLibrary(private val wil: File, private val wix: File) : AutoCloseable {
 
     val indexEntryCount: Int get() = offsets.size
 
+    data class FrameStats(
+        val total: Int,
+        val emptyOffsets: Int,
+        val invalidHeaders: Int,
+        val onePixelFrames: Int,
+        val tinyFrames: Int,
+        val normalFrames: Int,
+        val transparentFrames: Int,
+        val visibleFrames: Int
+    )
+
+    /** Scan this WIL index and distinguish empty slots, tiny sentinels and visible frames. */
+    @Synchronized
+    fun scanFrameStats(): FrameStats {
+        var empty = 0
+        var invalid = 0
+        var onePixel = 0
+        var tiny = 0
+        var normal = 0
+        var transparent = 0
+        var visible = 0
+        for (i in offsets.indices) {
+            if (!hasImage(i)) {
+                empty++
+                continue
+            }
+            try {
+                val info = frameInfo(i)
+                if (info.width == 1 || info.height == 1) {
+                    onePixel++
+                    continue
+                }
+                if (info.width < 8 || info.height < 8) tiny++ else normal++
+                val bitmap = decode(i).first
+                val pixels = IntArray(info.width * info.height)
+                bitmap.getPixels(pixels, 0, info.width, 0, 0, info.width, info.height)
+                if (pixels.any { (it ushr 24) != 0 }) visible++ else transparent++
+                bitmap.recycle()
+            } catch (_: Exception) {
+                invalid++
+            }
+        }
+        return FrameStats(offsets.size, empty, invalid, onePixel, tiny, normal, transparent, visible)
+    }
+
     /** True when the WIX slot points at a real image record rather than an empty frame. */
     fun hasImage(index: Int): Boolean = index in offsets.indices && offsets[index] >= 1080L
 
