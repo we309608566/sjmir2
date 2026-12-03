@@ -34,7 +34,7 @@ jobs:
           name: dongyi-manhuang-debug-apk
           path: android/app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
-      - name: Publish latest APK and clean old builds
+      - name: Publish versioned APK and preserve release history
         if: github.event_name == 'push' && github.ref == 'refs/heads/android-onebox-bootstrap'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -47,18 +47,3 @@ jobs:
             --repo "$GITHUB_REPOSITORY" \
             --title "东夷蛮荒 v${VERSION_NAME}" \
             --notes "Version ${VERSION_NAME}; build ${{ github.run_number }}; commit ${{ github.sha }}"
-          # Keep only the newly published release.
-          gh release list --repo "$GITHUB_REPOSITORY" --limit 100 --json tagName --jq '.[].tagName' |
-            while read -r old_tag; do
-              if [ -n "$old_tag" ] && [ "$old_tag" != "$TAG" ]; then
-                gh release delete "$old_tag" --repo "$GITHUB_REPOSITORY" --yes --cleanup-tag
-              fi
-            done
-          # Keep only this run's Actions artifact; remove older APK artifacts.
-          gh api --paginate "repos/$GITHUB_REPOSITORY/actions/artifacts" \
-            --jq '.artifacts[] | select(.workflow_run.id != (env.GITHUB_RUN_ID | tonumber)) | .id' |
-            while read -r artifact_id; do
-              if [ -n "$artifact_id" ]; then
-                gh api -X DELETE "repos/$GITHUB_REPOSITORY/actions/artifacts/$artifact_id"
-              fi
-            done
