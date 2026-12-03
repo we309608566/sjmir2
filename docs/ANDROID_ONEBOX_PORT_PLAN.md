@@ -253,3 +253,21 @@ android/
 - https://github.com/xerial/sqlite-jdbc/releases
 
 此更新是技术路线修订，不代表 SQLite 已在 Android 上运行成功。
+
+## 11. 前端尺寸、移动协议与触控移植注意事项
+
+从上游 `HANDOFF.md` 与前端入口进一步核实：
+- 前端逻辑画布为 800×600；等距格子尺寸为 48×32；地图视口高度约 445，底部留给 HUD/UI。
+- `main.mjs` 先请求 `/resources/resources.json`，再连接同源 `/ws`，然后创建 SceneManager 和 requestAnimationFrame 游戏循环。
+- WIL/WIX 通过 HTTP Range 读取；全局资源调度器最多 5 并发、相同 chunk 请求去重，WIL 解包支持 8/16 位并缓存 Canvas。
+- 上游当前 PlayScene 的移动输入主要是方向键/WASD 与点击寻路；HANDOFF 记录键盘移动约 120ms 一步，尚不能视为已具备 Android 虚拟摇杆。
+- 服务端 `GameService.move()` 每条消息只接受一个 `dir=0..7`，设置 walk/run 后调用 `GameWorld.tryMove()`，再广播移动、更新视野并检测地图门。它是逐步移动命令，不是“按住摇杆发一个目标坐标”。
+
+Android 触控实现应增加独立的 `TouchJoystickInput`：
+1. 摇杆向量映射到八方向 dir，按住期间按节流周期发送 move 消息；首版可从 120ms 与服务端 Tick 100ms 对齐测试，不直接高频每帧发包。
+2. 触点松开/取消、系统手势打断、窗口失焦时必须停止持续发送，防止人物松手后继续走。
+3. run/walk 由明确阈值或独立跑步按钮决定；斜向输入归一化，避免对角线更快。
+4. 客户端只做短暂视觉插值；服务端 tryMove 的阻挡/坐标结果为权威状态。处理被墙阻挡时的预测回滚。
+5. 摇杆应位于逻辑 800×600 画布的 UI 安全区，并按设备宽高比缩放/留边，不能把点击寻路和摇杆事件互相吞掉。
+
+这也说明 WebView 不能直接用 `file://` 加载 HTML：前端使用同源绝对路径 `/ws` 与 `/resources/*`。必须先启动本机 HTTP/WebSocket 服务，再让 WebView 访问 `http://127.0.0.1:<port>/`，才能保持同源 URL 语义。
