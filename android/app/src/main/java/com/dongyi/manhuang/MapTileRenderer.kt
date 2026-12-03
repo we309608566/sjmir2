@@ -20,8 +20,11 @@ object MapTileRenderer {
                 WilLibrary(smallPair.first, smallPair.second).use { smallTiles ->
                     val columns = 13
                     val rows = 9
-                    val startX = ((map.width - columns) / 2).coerceAtLeast(0)
-                    val startY = ((map.height - rows) / 2).coerceAtLeast(0)
+                    // The geometric map center may contain no SmTiles. Find a representative
+                    // preview window with the highest MiddImg density before decoding.
+                    val previewOrigin = findMiddleDenseOrigin(map, columns, rows)
+                    val startX = previewOrigin.first
+                    val startY = previewOrigin.second
                     val endX = (startX + columns).coerceAtMost(map.width)
                     val endY = (startY + rows).coerceAtMost(map.height)
                     val actualColumns = endX - startX
@@ -82,6 +85,40 @@ object MapTileRenderer {
         } finally {
             map.close()
         }
+    }
+
+    private fun findMiddleDenseOrigin(map: MapLibrary, columns: Int, rows: Int): Pair<Int, Int> {
+        val maxX = (map.width - columns).coerceAtLeast(0)
+        val maxY = (map.height - rows).coerceAtLeast(0)
+        val centerX = maxX / 2
+        val centerY = maxY / 2
+        var bestX = centerX
+        var bestY = centerY
+        var bestCount = -1
+        // Coarse 16-cell scan keeps file I/O bounded on large 700x700 maps.
+        val step = 16
+        var x = 0
+        while (x <= maxX) {
+            var y = 0
+            while (y <= maxY) {
+                var count = 0
+                for (cx in x until (x + columns).coerceAtMost(map.width)) {
+                    for (cy in y until (y + rows).coerceAtMost(map.height)) {
+                        if (map.cell(cx, cy).middleImage > 0) count++
+                    }
+                }
+                val candidateDistance = kotlin.math.abs(x - centerX) + kotlin.math.abs(y - centerY)
+                val bestDistance = kotlin.math.abs(bestX - centerX) + kotlin.math.abs(bestY - centerY)
+                if (count > bestCount || (count == bestCount && candidateDistance < bestDistance)) {
+                    bestCount = count
+                    bestX = x
+                    bestY = y
+                }
+                y += step
+            }
+            x += step
+        }
+        return bestX.coerceAtMost(maxX) to bestY.coerceAtMost(maxY)
     }
 
     private fun decodeTile(library: WilLibrary, index: Int): Bitmap? {
