@@ -25,6 +25,7 @@ class MainActivity : Activity() {
 
     override fun onResume() {
         super.onResume()
+        permissionRequestInFlight = false
         if (::root.isInitialized && hasRequiredStorageAccess()) renderResourceDiagnostics()
     }
 
