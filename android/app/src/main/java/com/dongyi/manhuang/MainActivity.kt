@@ -14,6 +14,7 @@ import android.view.ViewGroup
 import android.widget.Button
 import android.widget.EditText
 import android.widget.LinearLayout
+import android.widget.ImageView
 import android.widget.ScrollView
 import android.widget.TextView
 import java.io.File
@@ -28,6 +29,7 @@ class MainActivity : Activity() {
     private lateinit var connectionStatus: TextView
     private lateinit var connectionLog: TextView
     private lateinit var resourceScanReport: TextView
+    private lateinit var wilPreviewImage: ImageView
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -159,6 +161,19 @@ class MainActivity : Activity() {
         scanScroll.addView(resourceScanReport)
         root.addView(scanScroll, LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, 180
+        ))
+
+        root.addView(Button(this).apply {
+            text = "解码并显示首张原版 WIL 素材"
+            setOnClickListener { decodeWilPreview(resourceRoot) }
+        })
+        wilPreviewImage = ImageView(this).apply {
+            adjustViewBounds = true
+            scaleType = ImageView.ScaleType.FIT_CENTER
+            contentDescription = "原版 WIL 素材预览"
+        }
+        root.addView(wilPreviewImage, LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, 220
         ))
 
         root.addView(TextView(this).apply {
@@ -317,6 +332,32 @@ class MainActivity : Activity() {
                 runOnUiThread { resourceScanReport.text = result }
             } catch (e: Exception) {
                 runOnUiThread { resourceScanReport.text = "扫描失败：${e.javaClass.simpleName}: ${e.message}" }
+            }
+        }.start()
+    }
+
+
+    private fun decodeWilPreview(resourceRoot: File) {
+        resourceScanReport.text = "正在解析 WIL/WIX 索引并解码图像……"
+        Thread {
+            try {
+                val preview = LegacyWilDecoder.findFirstPreview(resourceRoot)
+                runOnUiThread {
+                    wilPreviewImage.setImageBitmap(preview.bitmap)
+                    resourceScanReport.text = buildString {
+                        appendLine("WIL/WIX 解码成功")
+                        appendLine("文件：${preview.wilName} + ${preview.wixName}")
+                        appendLine("图像索引：${preview.imageIndex} / ${preview.imageCount}")
+                        appendLine("图像尺寸：${preview.width} × ${preview.height}")
+                        appendLine("WIL 标题：${preview.title}")
+                        appendLine("调色板：${preview.colorCount} 色，${preview.paletteSize} 字节")
+                        appendLine("注意：此为首个可验证图像记录的解码预览，透明色和方向仍需对照原版截图校验。")
+                    }
+                }
+            } catch (e: Exception) {
+                runOnUiThread {
+                    resourceScanReport.text = "WIL/WIX 解码失败：${e.javaClass.simpleName}: ${e.message}"
+                }
             }
         }.start()
     }
