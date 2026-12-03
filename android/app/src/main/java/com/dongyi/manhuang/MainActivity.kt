@@ -10,13 +10,21 @@ import android.os.Bundle
 import android.os.Environment
 import android.provider.Settings
 import android.view.Gravity
+import android.view.ViewGroup
 import android.widget.Button
+import android.widget.EditText
 import android.widget.LinearLayout
+import android.widget.ScrollView
 import android.widget.TextView
 
 class MainActivity : Activity() {
     private lateinit var root: LinearLayout
     private var permissionRequestInFlight = false
+    private var diagnosticsRendered = false
+    private var gameConnection: NativeGameConnection? = null
+    private lateinit var serverAddress: EditText
+    private lateinit var connectionStatus: TextView
+    private lateinit var connectionLog: TextView
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -27,7 +35,15 @@ class MainActivity : Activity() {
     override fun onResume() {
         super.onResume()
         permissionRequestInFlight = false
-        if (::root.isInitialized && hasRequiredStorageAccess()) renderResourceDiagnostics()
+        if (::root.isInitialized && hasRequiredStorageAccess() && !diagnosticsRendered) {
+            renderResourceDiagnostics()
+        }
+    }
+
+    override fun onDestroy() {
+        gameConnection?.close()
+        gameConnection = null
+        super.onDestroy()
     }
 
     private fun hasRequiredStorageAccess(): Boolean =
@@ -98,6 +114,7 @@ class MainActivity : Activity() {
     }
 
     private fun renderResourceDiagnostics() {
+        gameConnection?.close()
         val resourceRoot = java.io.File("/storage/emulated/0/mir2")
         val data = java.io.File(resourceRoot, "Data")
         val map = java.io.File(resourceRoot, "Map")
@@ -109,16 +126,128 @@ class MainActivity : Activity() {
             appendLine("Data：${if (data.isDirectory) "存在" else "缺失"}")
             appendLine("Map：${if (map.isDirectory) "存在" else "缺失"}")
             appendLine("Wav：${if (wav.isDirectory) "存在" else "缺失"}")
-            appendLine()
-            append("当前为 Android 一体端基础工程。下一阶段接入 jootm2 HTML5 客户端与内置服务端；目前尚未启动游戏服务端。")
         }
+
         root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(24, 32, 24, 24)
+            setPadding(20, 24, 20, 16)
         }
-        root.addView(TextView(this).apply { text = "东夷蛮荒 · 资源检查"; textSize = 22f })
-        root.addView(TextView(this).apply { text = report; textSize = 15f; setPadding(0, 20, 0, 0) })
+        root.addView(TextView(this).apply {
+            text = "东夷蛮荒 · 原生服务器连接测试"
+            textSize = 21f
+        })
+        root.addView(TextView(this).apply {
+            text = report
+            textSize = 13f
+            setPadding(0, 12, 0, 12)
+        })
+
+        root.addView(TextView(this).apply {
+            text = "Termux 本机服务器 WebSocket 地址"
+            textSize = 14f
+        })
+        serverAddress = EditText(this).apply {
+            setSingleLine(true)
+            setText("ws://127.0.0.1:8080/ws")
+            textSize = 14f
+        }
+        root.addView(serverAddress, LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+        ))
+
+        connectionStatus = TextView(this).apply {
+            text = "状态：尚未连接"
+            textSize = 14f
+            setPadding(0, 8, 0, 8)
+        }
+        root.addView(connectionStatus)
+
+        val connectButton = Button(this).apply {
+            text = "连接 Termux 服务端"
+            setOnClickListener {
+                val address = serverAddress.text.toString().trim()
+                if (address.isBlank()) {
+                    appendConnectionLog("地址不能为空")
+                } else {
+                    connectionStatus.text = "状态：正在连接……"
+                    appendConnectionLog("连接：$address")
+                    gameConnection?.connect(address)
+                }
+            }
+        }
+        root.addView(connectButton)
+
+        val pingButton = Button(this).apply {
+            text = "发送 ping 测试"
+            setOnClickListener {
+                val sent = gameConnection?.send("ping") == true
+                appendConnectionLog(if (sent) "已发送：ping" else "发送失败：WebSocket 未连接")
+            }
+        }
+        root.addView(pingButton)
+
+        val disconnectButton = Button(this).apply {
+            text = "断开连接"
+            setOnClickListener {
+                gameConnection?.close()
+                connectionStatus.text = "状态：已断开"
+                appendConnectionLog("主动断开连接")
+            }
+        }
+        root.addView(disconnectButton)
+
+        val scroll = ScrollView(this)
+        connectionLog = TextView(this).apply {
+            text = "通信日志：\n"
+            textSize = 12f
+            setTextIsSelectable(true)
+            setPadding(8, 8, 8, 8)
+        }
+        scroll.addView(connectionLog)
+        root.addView(scroll, LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f
+        ))
         setContentView(root)
+
+        gameConnection = NativeGameConnection(object : NativeGameConnection.Listener {
+            override fun onOpen() {
+                runOnUiThread {
+                    connectionStatus.text = "状态：WebSocket 已连接，正在验证协议……"
+                    appendConnectionLog("WebSocket 握手成功")
+                    val sent = gameConnection?.send("ping") == true
+                    appendConnectionLog(if (sent) "自动发送：{\"type\":\"ping\"}" else "ping 发送失败")
+                }
+            }
+
+            override fun onMessage(text: String) {
+                runOnUiThread {
+                    appendConnectionLog("服务端 → 客户端：$text")
+                    if (text.contains("\"pong\"")) {
+                        connectionStatus.text = "状态：连接成功，服务端 pong 已确认"
+                    }
+                }
+            }
+
+            override fun onClosed(reason: String) {
+                runOnUiThread {
+                    connectionStatus.text = "状态：连接已关闭"
+                    appendConnectionLog("连接关闭：$reason")
+                }
+            }
+
+            override fun onFailure(error: String) {
+                runOnUiThread {
+                    connectionStatus.text = "状态：连接失败"
+                    appendConnectionLog("连接错误：$error")
+                }
+            }
+        })
+        diagnosticsRendered = true
+    }
+
+    private fun appendConnectionLog(line: String) {
+        if (!::connectionLog.isInitialized) return
+        connectionLog.append(line + "\n")
     }
 
     companion object { private const val STORAGE_PERMISSION_REQUEST = 4102 }
