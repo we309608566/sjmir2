@@ -4,6 +4,10 @@ on:
     branches: [main, android-onebox-bootstrap]
   pull_request:
     branches: [main]
+concurrency:
+  group: android-build-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   assemble:
     runs-on: ubuntu-latest
