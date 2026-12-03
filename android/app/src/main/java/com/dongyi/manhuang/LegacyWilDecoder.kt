@@ -49,7 +49,9 @@ object LegacyWilDecoder {
                 require(wf.length() >= 56) { "WIL 文件短于 56 字节" }
                 require(xf.length() >= 48) { "WIX 文件短于 48 字节" }
 
-                val titleBytes = ByteArray(40)
+                // Classic Mir2 WIL/WIX headers reserve 44 bytes for the title,
+                // followed by a 32-bit little-endian image count.
+                val titleBytes = ByteArray(44)
                 wf.seek(0)
                 wf.readFully(titleBytes)
                 val title = titleBytes.toString(Charsets.US_ASCII).trimEnd('\u0000', ' ')
@@ -65,12 +67,17 @@ object LegacyWilDecoder {
                 }
                 require(56L + paletteSize <= wf.length()) { "调色板超出文件范围" }
 
-                xf.seek(0)
-                val wixTitleBytes = ByteArray(40)
-                xf.readFully(wixTitleBytes)
+                // WIX has the same 44-byte title field; count is at byte 44
+                // and the offset table starts immediately after it at byte 48.
+                xf.seek(44)
                 val wixCount = readIntLE(xf)
-                require(wixCount == imageCount) { "WIL/WIX 图片数量不一致：$imageCount / $wixCount" }
-                require(48L + wixCount.toLong() * 4L <= xf.length()) { "WIX 索引表超出文件范围" }
+                require(wixCount in 1..2_000_000) { "WIX 图片数量异常：$wixCount" }
+                require(wixCount == imageCount) {
+                    "WIL/WIX 图片数量不一致：WIL=$imageCount，WIX=$wixCount"
+                }
+                require(48L + wixCount.toLong() * 4L <= xf.length()) {
+                    "WIX 索引表超出文件范围"
+                }
 
                 val palette = ByteArray(paletteSize)
                 wf.seek(56)
@@ -85,8 +92,8 @@ object LegacyWilDecoder {
                     wf.seek(offset)
                     val width = readShortLE(wf)
                     val height = readShortLE(wf)
-                    val px = readShortLE(wf)
-                    val py = readShortLE(wf)
+                    readShortLE(wf) // image x offset
+                    readShortLE(wf) // image y offset
                     if (width !in 1..2048 || height !in 1..2048) continue
                     val pixelCount = width.toLong() * height.toLong()
                     if (pixelCount > 4_000_000L || offset + 8L + pixelCount > wf.length()) continue
