@@ -4,6 +4,8 @@ on:
     branches: [main, android-onebox-bootstrap]
   pull_request:
     branches: [main]
+permissions:
+  contents: write
 concurrency:
   group: android-build-${{ github.ref }}
   cancel-in-progress: true
@@ -32,3 +34,13 @@ jobs:
           name: dongyi-manhuang-debug-apk
           path: android/app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
+      - name: Publish direct APK download
+        if: github.event_name == 'push' && github.ref == 'refs/heads/android-onebox-bootstrap'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TAG="android-build-${{ github.run_number }}"
+          gh release create "$TAG" android/app/build/outputs/apk/debug/app-debug.apk \
+            --repo "$GITHUB_REPOSITORY" \
+            --title "东夷蛮荒 Android build ${{ github.run_number }}" \
+            --notes "Automated debug APK from commit ${{ github.sha }}"
