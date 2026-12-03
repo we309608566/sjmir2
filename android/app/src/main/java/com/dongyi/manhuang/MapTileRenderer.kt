@@ -49,7 +49,8 @@ object MapTileRenderer {
                                 val bitmap = backCache[id] ?: decodeTile(tiles, id - 1)?.also { backCache[id] = it } ?: continue
                                 val dx = (x - startX) * 48f
                                 val dy = (y - startY) * 32f
-                                canvas.drawBitmap(bitmap, null, RectF(dx, dy, dx + 48f, dy + 32f), paint)
+                                // BackImg is a 96x64 large tile placed on a 48x32 map-unit grid.
+                                canvas.drawBitmap(bitmap, null, RectF(dx, dy, dx + 96f, dy + 64f), paint)
                                 backCount++
                             }
                         }
