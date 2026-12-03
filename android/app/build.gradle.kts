@@ -28,6 +28,7 @@ android {
         resources {
             // Netty bundles this non-runtime index in many modules; keep one copy out of the APK.
             excludes += "/META-INF/INDEX.LIST"
+            excludes += "/META-INF/io.netty.versions.properties"
         }
     }
 
