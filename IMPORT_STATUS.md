@@ -1,0 +1,1 @@
+The repository contains an import workflow at `.github/workflows/import-crystal.yml`. It clones `Suprcode/Crystal` and copies the upstream source into the repository root when the workflow runs. Check the Actions tab for the import job result.
