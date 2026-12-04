@@ -64,21 +64,28 @@ open class LegacyControl(
         val lx = px - sceneX()
         val ly = py - sceneY()
         if (lx < 0f || ly < 0f || lx >= width || ly >= height) return false
-        val bitmap = hitBitmap
-        if (pixelPerfectHit && bitmap != null && bitmap.width > 0 && bitmap.height > 0) {
-            val bx = (lx / width * bitmap.width).toInt().coerceIn(0, bitmap.width - 1)
-            val by = (ly / height * bitmap.height).toInt().coerceIn(0, bitmap.height - 1)
-            return (bitmap.getPixel(bx, by) ushr 24) != 0
-        }
         return true
     }
 
+    private fun pixelHit(px: Float, py: Float): Boolean {
+        if (!pixelPerfectHit) return true
+        val bitmap = hitBitmap ?: return true
+        if (bitmap.width <= 0 || bitmap.height <= 0 || width <= 0f || height <= 0f) return false
+        val lx = px - sceneX()
+        val ly = py - sceneY()
+        val bx = (lx / width * bitmap.width).toInt().coerceIn(0, bitmap.width - 1)
+        val by = (ly / height * bitmap.height).toInt().coerceIn(0, bitmap.height - 1)
+        return (bitmap.getPixel(bx, by) ushr 24) != 0
+    }
+
     private fun deepestHit(px: Float, py: Float): LegacyControl? {
+        // Parent bounds gate traversal, but transparent parent pixels must not block
+        // child controls layered above the panel artwork.
         if (!containsScene(px, py)) return null
         for (child in children.asReversed()) {
             child.deepestHit(px, py)?.let { return it }
         }
-        return this
+        return if (pixelHit(px, py)) this else null
     }
 
     /** Call on the scene root with coordinates already converted to 800x600 space. */
