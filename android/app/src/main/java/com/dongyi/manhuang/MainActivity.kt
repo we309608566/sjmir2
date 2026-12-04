@@ -324,6 +324,10 @@ class MainActivity : Activity() {
             setOnClickListener { startActivity(Intent(this@MainActivity, AssetPreviewHubActivity::class.java)) }
         })
         root.addView(Button(this).apply {
+            text = "进入 MAP 场景浏览（比奇地图阶段）"
+            setOnClickListener { startActivity(Intent(this@MainActivity, MapSceneActivity::class.java)) }
+        })
+        root.addView(Button(this).apply {
             text = "打开角色三层合成预览（身体/头发/武器）"
             setOnClickListener {
                 startActivity(Intent(this@MainActivity, CharacterLayerPreviewActivity::class.java))
