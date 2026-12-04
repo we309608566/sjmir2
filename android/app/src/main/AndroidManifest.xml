@@ -11,6 +11,7 @@
         android:usesCleartextTraffic="true">
         <activity android:name=".CharacterLayerPreviewActivity" android:exported="false" />
         <activity android:name=".AssetPreviewHubActivity" android:exported="false" />
+        <activity android:name=".MapSceneActivity" android:exported="false" />
         <activity
             android:name=".MainActivity"
             android:configChanges="keyboard|keyboardHidden|orientation|screenSize"
