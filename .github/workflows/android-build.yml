@@ -1,0 +1,60 @@
+name: Android Build
+on:
+  push:
+    branches: [main, android-onebox-bootstrap]
+  pull_request:
+    branches: [main]
+permissions:
+  contents: write
+concurrency:
+  group: android-build-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  assemble:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: 'platform-tools platforms;android-35 build-tools;35.0.0'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.9"
+      - name: Build debug APK
+        run: gradle -p android assembleDebug
+      - name: Publish or replace latest APK
+        if: github.event_name == 'push' && github.ref == 'refs/heads/android-onebox-bootstrap'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          VERSION_NAME=$(grep -oP 'versionName = "\K[^"]+' android/app/build.gradle.kts)
+          APK_NAME="dongyi-manhuang-v${VERSION_NAME}.apk"
+          cp android/app/build/outputs/apk/debug/app-debug.apk "$APK_NAME"
+          NOTES="Version ${VERSION_NAME}; build ${{ github.run_number }}; commit ${{ github.sha }}"
+
+          if gh release view latest --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            # Publish the new version first; a cleanup failure must never block delivery.
+            gh release upload latest "$APK_NAME" --clobber --repo "$GITHUB_REPOSITORY"
+            gh release edit latest --repo "$GITHUB_REPOSITORY" \
+              --title "东夷蛮荒 v${VERSION_NAME}" --notes "$NOTES"
+
+            # Clean up older APK attachments only after the new APK is safely uploaded.
+            gh release view latest --repo "$GITHUB_REPOSITORY" --json assets -q '.assets[].name' \
+              | while IFS= read -r asset_name; do
+                  if [ "$asset_name" != "$APK_NAME" ]; then
+                    echo "Removing obsolete release asset: $asset_name"
+                    gh release delete-asset latest --yes -- "$asset_name" || echo "::warning::Could not delete old asset: $asset_name"
+                  fi
+                done
+          else
+            gh release create latest "$APK_NAME" --repo "$GITHUB_REPOSITORY" \
+              --title "东夷蛮荒 v${VERSION_NAME}" --notes "$NOTES"
+          fi
