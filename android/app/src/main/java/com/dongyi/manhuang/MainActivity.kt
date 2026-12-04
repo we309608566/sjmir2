@@ -319,6 +319,12 @@ class MainActivity : Activity() {
             }
         }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         root.addView(characterButtons)
+        root.addView(Button(this).apply {
+            text = "打开角色三层合成预览（身体/头发/武器）"
+            setOnClickListener {
+                startActivity(Intent(this@MainActivity, CharacterLayerPreviewActivity::class.java))
+            }
+        })
         characterStatus = TextView(this).apply {
             text = "待加载 Hum.wil：先显示站立动作，再测试行走/跑步"
             textSize = 12f; setTextIsSelectable(true); setPadding(0, 6, 0, 6)
