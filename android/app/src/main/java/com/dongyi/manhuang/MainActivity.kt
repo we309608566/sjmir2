@@ -320,6 +320,10 @@ class MainActivity : Activity() {
         }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         root.addView(characterButtons)
         root.addView(Button(this).apply {
+            text = "打开八类素材统一预览"
+            setOnClickListener { startActivity(Intent(this@MainActivity, AssetPreviewHubActivity::class.java)) }
+        })
+        root.addView(Button(this).apply {
             text = "打开角色三层合成预览（身体/头发/武器）"
             setOnClickListener {
                 startActivity(Intent(this@MainActivity, CharacterLayerPreviewActivity::class.java))

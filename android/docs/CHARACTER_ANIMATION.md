@@ -80,3 +80,17 @@
 ## 原版源码核对补充
 
 `ClMain.pas` 中 `GetWHumImg` 的基础路径使用 `HUMANFRAME * Dress + nFrame`；`GetWWeaponImg` 使用 `HUMANFRAME * Weapon + nFrame`。超出基础资源组时会计算分组文件编号并从分组 WIL 加载，不能只假设一个 Hum.wil / Weapon.wil 覆盖所有装备。
+
+
+## v0.3.3：八类素材统一预览入口
+
+1. 人物动作：Hum、Hair、Weapon
+2. 怪物素材：Mon*
+3. NPC 素材：NPC*
+4. 地图地砖：Tiles、SmTiles
+5. 地图物件：Objects*
+6. 道具素材：Items*、Item*
+7. 特效素材：Magic*、Effect*、Eff*、Skill*
+8. UI 素材：Prguse*、Interface*、UI*
+
+每类均支持扫描配对文件、选择资源文件、按帧序号显示、上一/下一有效帧和自动播放。状态区报告原始帧尺寸、绘制偏移、文件名、索引总数和读取错误。命名前缀依据常见客户端资源布局设置；十周年数据若采用其他命名，会明确提示未匹配，后续根据实际目录修正规则。此通用浏览器用于素材分类验收，不替代 MAP 拼接、遮挡规则或角色装备特征映射。
