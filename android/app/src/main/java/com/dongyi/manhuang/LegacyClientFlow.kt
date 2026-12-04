@@ -3,51 +3,120 @@ package com.dongyi.manhuang
 import java.io.File
 
 /**
- * State model for the anniversary client's pre-game scene sequence.
+ * Protocol-driven client flow. A stage advances only after the corresponding
+ * server response or local animation completion has actually occurred.
  *
- * This intentionally contains no guessed WIL frame numbers. The 10th-anniversary
- * Data directory must be inspected and each visual role mapped before a scene
- * is allowed to render it.
+ * Order: server selection -> login -> gate opening -> character selection /
+ * creation -> start request -> game-server connection -> notice -> game data.
  */
 enum class LegacyFlowStage {
-    MAIN_MENU,
+    SERVER_SELECT,
     LOGIN,
     REGISTER,
-    LOGIN_NOTICE,
-    CHARACTER_SELECT,
     GATE_OPENING,
+    WAITING_CHARACTER_LIST,
+    CHARACTER_SELECT,
+    CHARACTER_CREATING,
+    CHARACTER_CREATE_PENDING,
+    GAME_SERVER_CONNECTING,
+    WAITING_NOTICE,
+    LOGIN_NOTICE,
+    WAITING_GAME_DATA,
     GAME
 }
 
 enum class LegacyFlowAction {
-    OPEN_LOGIN,
+    SERVER_SELECTED,
     OPEN_REGISTER,
     BACK_TO_LOGIN,
     LOGIN_ACCEPTED,
-    NOTICE_CONFIRMED,
-    CHARACTER_ACCEPTED,
+    LOGIN_REJECTED,
     GATE_ANIMATION_FINISHED,
-    BACK_TO_MAIN_MENU
+    CHARACTER_LIST_RECEIVED,
+    OPEN_CHARACTER_CREATION,
+    CANCEL_CHARACTER_CREATION,
+    SUBMIT_CHARACTER_CREATION,
+    CHARACTER_CREATED,
+    START_SELECTED_CHARACTER,
+    GAME_SERVER_CONNECTED,
+    NOTICE_RECEIVED,
+    NOTICE_CONFIRMED,
+    GAME_DATA_RECEIVED,
+    CONNECTION_FAILED,
+    BACK_TO_SERVER_SELECT
 }
 
 class LegacyClientFlowController(
-    initialStage: LegacyFlowStage = LegacyFlowStage.MAIN_MENU
+    initialStage: LegacyFlowStage = LegacyFlowStage.SERVER_SELECT
 ) {
     var stage: LegacyFlowStage = initialStage
         private set
 
+    private var gateAnimationFinished = false
+    private var characterListReceived = false
+
     fun dispatch(action: LegacyFlowAction): LegacyFlowStage {
-        stage = when (stage to action) {
-            LegacyFlowStage.MAIN_MENU to LegacyFlowAction.OPEN_LOGIN -> LegacyFlowStage.LOGIN
-            LegacyFlowStage.LOGIN to LegacyFlowAction.OPEN_REGISTER -> LegacyFlowStage.REGISTER
-            LegacyFlowStage.REGISTER to LegacyFlowAction.BACK_TO_LOGIN -> LegacyFlowStage.LOGIN
-            LegacyFlowStage.LOGIN to LegacyFlowAction.LOGIN_ACCEPTED -> LegacyFlowStage.LOGIN_NOTICE
-            LegacyFlowStage.LOGIN_NOTICE to LegacyFlowAction.NOTICE_CONFIRMED -> LegacyFlowStage.CHARACTER_SELECT
-            LegacyFlowStage.CHARACTER_SELECT to LegacyFlowAction.CHARACTER_ACCEPTED -> LegacyFlowStage.GATE_OPENING
-            LegacyFlowStage.GATE_OPENING to LegacyFlowAction.GATE_ANIMATION_FINISHED -> LegacyFlowStage.GAME
-            LegacyFlowStage.LOGIN to LegacyFlowAction.BACK_TO_MAIN_MENU,
-            LegacyFlowStage.REGISTER to LegacyFlowAction.BACK_TO_MAIN_MENU -> LegacyFlowStage.MAIN_MENU
-            else -> stage
+        when (stage to action) {
+            LegacyFlowStage.SERVER_SELECT to LegacyFlowAction.SERVER_SELECTED ->
+                stage = LegacyFlowStage.LOGIN
+
+            LegacyFlowStage.LOGIN to LegacyFlowAction.OPEN_REGISTER ->
+                stage = LegacyFlowStage.REGISTER
+            LegacyFlowStage.REGISTER to LegacyFlowAction.BACK_TO_LOGIN ->
+                stage = LegacyFlowStage.LOGIN
+            LegacyFlowStage.LOGIN to LegacyFlowAction.LOGIN_REJECTED ->
+                stage = LegacyFlowStage.LOGIN
+            LegacyFlowStage.LOGIN to LegacyFlowAction.LOGIN_ACCEPTED -> {
+                gateAnimationFinished = false
+                characterListReceived = false
+                stage = LegacyFlowStage.GATE_OPENING
+            }
+
+            LegacyFlowStage.GATE_OPENING to LegacyFlowAction.GATE_ANIMATION_FINISHED -> {
+                gateAnimationFinished = true
+                stage = if (characterListReceived) {
+                    LegacyFlowStage.CHARACTER_SELECT
+                } else {
+                    LegacyFlowStage.WAITING_CHARACTER_LIST
+                }
+            }
+            LegacyFlowStage.GATE_OPENING to LegacyFlowAction.CHARACTER_LIST_RECEIVED -> {
+                characterListReceived = true
+                if (gateAnimationFinished) stage = LegacyFlowStage.CHARACTER_SELECT
+            }
+            LegacyFlowStage.WAITING_CHARACTER_LIST to LegacyFlowAction.CHARACTER_LIST_RECEIVED ->
+                stage = LegacyFlowStage.CHARACTER_SELECT
+
+            LegacyFlowStage.CHARACTER_SELECT to LegacyFlowAction.OPEN_CHARACTER_CREATION ->
+                stage = LegacyFlowStage.CHARACTER_CREATING
+            LegacyFlowStage.CHARACTER_CREATING to LegacyFlowAction.CANCEL_CHARACTER_CREATION ->
+                stage = LegacyFlowStage.CHARACTER_SELECT
+            LegacyFlowStage.CHARACTER_CREATING to LegacyFlowAction.SUBMIT_CHARACTER_CREATION ->
+                stage = LegacyFlowStage.CHARACTER_CREATE_PENDING
+            LegacyFlowStage.CHARACTER_CREATE_PENDING to LegacyFlowAction.CHARACTER_CREATED ->
+                stage = LegacyFlowStage.CHARACTER_SELECT
+
+            LegacyFlowStage.CHARACTER_SELECT to LegacyFlowAction.START_SELECTED_CHARACTER ->
+                stage = LegacyFlowStage.GAME_SERVER_CONNECTING
+            LegacyFlowStage.GAME_SERVER_CONNECTING to LegacyFlowAction.GAME_SERVER_CONNECTED ->
+                stage = LegacyFlowStage.WAITING_NOTICE
+            LegacyFlowStage.WAITING_NOTICE to LegacyFlowAction.NOTICE_RECEIVED ->
+                stage = LegacyFlowStage.LOGIN_NOTICE
+            LegacyFlowStage.LOGIN_NOTICE to LegacyFlowAction.NOTICE_CONFIRMED ->
+                stage = LegacyFlowStage.WAITING_GAME_DATA
+            LegacyFlowStage.WAITING_GAME_DATA to LegacyFlowAction.GAME_DATA_RECEIVED ->
+                stage = LegacyFlowStage.GAME
+
+            LegacyFlowStage.GAME_SERVER_CONNECTING to LegacyFlowAction.CONNECTION_FAILED,
+            LegacyFlowStage.WAITING_NOTICE to LegacyFlowAction.CONNECTION_FAILED,
+            LegacyFlowStage.WAITING_GAME_DATA to LegacyFlowAction.CONNECTION_FAILED ->
+                stage = LegacyFlowStage.CHARACTER_SELECT
+
+            LegacyFlowStage.LOGIN to LegacyFlowAction.BACK_TO_SERVER_SELECT,
+            LegacyFlowStage.REGISTER to LegacyFlowAction.BACK_TO_SERVER_SELECT ->
+                stage = LegacyFlowStage.SERVER_SELECT
+
+            else -> Unit
         }
         return stage
     }
@@ -62,7 +131,7 @@ data class LegacyLibraryCandidate(
 )
 
 /**
- * Roles are semantic, not numeric. Frame indexes remain null until verified
+ * Roles are semantic, not numeric. Frame indexes remain unmapped until verified
  * against the 10th-anniversary resource set and the user's approved screenshots.
  */
 data class LegacySceneAssetMap(
@@ -86,11 +155,14 @@ data class LegacySceneAssetMap(
 
     val isNoticeMapped: Boolean
         get() = loginNoticeBoard != null && noticeConfirmButton != null
+
+    val hasTenFrameGateAnimation: Boolean
+        get() = gateOpeningFrames.size == 10
 }
 
 /**
- * Discovers real local libraries without assuming that a library name or frame
- * index from another client release is valid for the 2010 anniversary client.
+ * Discovers real local libraries without assuming that library names or frame
+ * indexes from another client release are valid for the 10th-anniversary client.
  */
 object LegacyResourceDiscovery {
     private val preferredLibraryNames = listOf(
