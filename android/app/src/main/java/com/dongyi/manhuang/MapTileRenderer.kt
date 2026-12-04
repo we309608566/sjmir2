@@ -11,7 +11,7 @@ import java.io.File
 object MapTileRenderer {
     data class Result(val bitmap: Bitmap, val summary: String)
 
-    fun render(mapFile: File, dataDir: File, tileBase: String = "Tiles", smallTileBase: String = "SmTiles"): Result {
+    fun render(mapFile: File, dataDir: File, tileBase: String = "Tiles", smallTileBase: String = "SmTiles", startCellX: Int? = null, startCellY: Int? = null): Result {
         val map = MapLibrary(mapFile)
         try {
             val tilePair = findPair(dataDir, tileBase)
@@ -22,8 +22,10 @@ object MapTileRenderer {
                     val rows = 9
                     // Prefer a representative area with MiddImg references for this diagnostic preview.
                     val previewOrigin = findMiddleDenseOrigin(map, columns, rows)
-                    val startX = previewOrigin.first
-                    val startY = previewOrigin.second
+                    val maxStartX = (map.width - columns).coerceAtLeast(0)
+                    val maxStartY = (map.height - rows).coerceAtLeast(0)
+                    val startX = (startCellX ?: previewOrigin.first).coerceIn(0, maxStartX)
+                    val startY = (startCellY ?: previewOrigin.second).coerceIn(0, maxStartY)
                     val endX = (startX + columns).coerceAtMost(map.width)
                     val endY = (startY + rows).coerceAtMost(map.height)
                     val actualColumns = endX - startX
