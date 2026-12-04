@@ -64,3 +64,19 @@
 参考源码：
 - https://github.com/lzxsz/MIR2/blob/master/GameOfMir/MirClient/Actor.pas
 - https://github.com/lzxsz/MIR2/blob/master/GameOfMir/MirClient/Share.pas
+
+
+## v0.3.2：可见的三层素材合成工作台
+
+新增“角色三层合成预览”入口，可从主资源测试页进入。该页面直接读取本地 `Data/Hum.wil`、`Hair.wil`、`Weapon.wil`：
+
+- 身体、头发、武器分别输入真实 WIL 帧索引；头发/武器可设为 -1 关闭。
+- 合成时分别使用每帧的 `drawX/drawY` 绘制偏移，而不是强行贴在同一左上角。
+- 可切换武器在身体之后或之前，直接观察两种层级结果。
+- 状态区报告各层帧尺寸、偏移和实际合成顺序。
+
+这是一项可见的素材核对工具，不等同于自动角色装备系统。当前尚未将十周年客户端的角色 feature 编码自动转换为 Hum/Hair/Weapon 索引，也尚未接入完整的逐帧 WORDER 表；手动选帧是为了先用用户本地真实素材核实每层坐标和透明叠加，避免猜测资源映射。
+
+## 原版源码核对补充
+
+`ClMain.pas` 中 `GetWHumImg` 的基础路径使用 `HUMANFRAME * Dress + nFrame`；`GetWWeaponImg` 使用 `HUMANFRAME * Weapon + nFrame`。超出基础资源组时会计算分组文件编号并从分组 WIL 加载，不能只假设一个 Hum.wil / Weapon.wil 覆盖所有装备。
