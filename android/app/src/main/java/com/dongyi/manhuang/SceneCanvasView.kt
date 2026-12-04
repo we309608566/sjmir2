@@ -36,6 +36,7 @@ class SceneCanvasView(context: Context) : View(context) {
     private var scale = 1f
     private var offsetX = 0f
     private var offsetY = 0f
+    private var pointerCaptured = false
 
     init {
         setBackgroundColor(Color.BLACK)
@@ -74,14 +75,34 @@ class SceneCanvasView(context: Context) : View(context) {
     private fun logicalY(y: Float) = (y - offsetY) / scale
 
     override fun onTouchEvent(event: MotionEvent): Boolean {
+        val scene = activeScene ?: return false
         val x = logicalX(event.x)
         val y = logicalY(event.y)
-        val scene = activeScene ?: return false
         val handled = when (event.actionMasked) {
-            MotionEvent.ACTION_DOWN -> scene.onPointerDown(x, y)
-            MotionEvent.ACTION_MOVE -> scene.onPointerMove(x, y)
-            MotionEvent.ACTION_UP -> scene.onPointerUp(x, y)
-            MotionEvent.ACTION_CANCEL -> scene.onPointerCancel()
+            MotionEvent.ACTION_DOWN -> {
+                // Ignore touches in the letterbox/pillarbox area instead of mapping them
+                // to out-of-canvas coordinates and accidentally capturing a control.
+                val insideCanvas = x >= 0f && y >= 0f &&
+                    x < LOGICAL_WIDTH && y < LOGICAL_HEIGHT
+                pointerCaptured = insideCanvas && scene.onPointerDown(x, y)
+                pointerCaptured
+            }
+            MotionEvent.ACTION_MOVE -> pointerCaptured && scene.onPointerMove(x, y)
+            MotionEvent.ACTION_UP -> {
+                val wasCaptured = pointerCaptured
+                pointerCaptured = false
+                if (wasCaptured) {
+                    scene.onPointerUp(x, y)
+                    performClick()
+                }
+                wasCaptured
+            }
+            MotionEvent.ACTION_CANCEL -> {
+                val wasCaptured = pointerCaptured
+                pointerCaptured = false
+                if (wasCaptured) scene.onPointerCancel()
+                wasCaptured
+            }
             else -> false
         }
         if (handled) invalidate()
