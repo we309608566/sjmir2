@@ -28,7 +28,7 @@ import kotlin.math.abs
  */
 class GameFlowActivity : Activity() {
     private val rootDir = File("/storage/emulated/0/mir2")
-    private val dataDir get() = File(rootDir, "Data")
+    private val assetDataDir get() = File(rootDir, "Data")
     private val mapDir get() = File(rootDir, "Map")
     private val mainHandler = Handler(Looper.getMainLooper())
     private lateinit var page: LinearLayout
@@ -225,7 +225,7 @@ class GameFlowActivity : Activity() {
         val x = cellX; val y = cellY
         thread {
             try {
-                val result = MapTileRenderer.render(mapFile, dataDir, startCellX = x, startCellY = y)
+                val result = MapTileRenderer.render(mapFile, assetDataDir, startCellX = x, startCellY = y)
                 val character = decodeCurrentCharacter()
                 runOnUiThread {
                     mapBitmap?.takeUnless { it.isRecycled }?.recycle()
@@ -258,7 +258,7 @@ class GameFlowActivity : Activity() {
     } catch (_: Exception) { null }
 
     private fun findPair(base: String): Pair<File, File> {
-        val files = dataDir.walkTopDown().filter { it.isFile && it.nameWithoutExtension.equals(base, true) }.toList()
+        val files = assetDataDir.walkTopDown().filter { it.isFile && it.nameWithoutExtension.equals(base, true) }.toList()
         val wil = files.firstOrNull { it.extension.equals("wil", true) } ?: error("缺少 $base.wil")
         val wix = files.firstOrNull { it.extension.equals("wix", true) } ?: error("缺少 $base.wix")
         return wil to wix
