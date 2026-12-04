@@ -18,7 +18,6 @@ enum class LegacyFlowStage {
     CHARACTER_SELECT,
     CHARACTER_CREATING,
     CHARACTER_CREATE_PENDING,
-    GAME_SERVER_CONNECTING,
     WAITING_NOTICE,
     LOGIN_NOTICE,
     WAITING_GAME_DATA,
@@ -38,7 +37,6 @@ enum class LegacyFlowAction {
     SUBMIT_CHARACTER_CREATION,
     CHARACTER_CREATED,
     START_SELECTED_CHARACTER,
-    GAME_SERVER_CONNECTED,
     NOTICE_RECEIVED,
     NOTICE_CONFIRMED,
     GAME_DATA_RECEIVED,
@@ -96,9 +94,8 @@ class LegacyClientFlowController(
             LegacyFlowStage.CHARACTER_CREATE_PENDING to LegacyFlowAction.CHARACTER_CREATED ->
                 stage = LegacyFlowStage.CHARACTER_SELECT
 
+            // JootM2 keeps login and gameplay on the same WebSocket: enterGame -> notice.
             LegacyFlowStage.CHARACTER_SELECT to LegacyFlowAction.START_SELECTED_CHARACTER ->
-                stage = LegacyFlowStage.GAME_SERVER_CONNECTING
-            LegacyFlowStage.GAME_SERVER_CONNECTING to LegacyFlowAction.GAME_SERVER_CONNECTED ->
                 stage = LegacyFlowStage.WAITING_NOTICE
             LegacyFlowStage.WAITING_NOTICE to LegacyFlowAction.NOTICE_RECEIVED ->
                 stage = LegacyFlowStage.LOGIN_NOTICE
@@ -107,7 +104,6 @@ class LegacyClientFlowController(
             LegacyFlowStage.WAITING_GAME_DATA to LegacyFlowAction.GAME_DATA_RECEIVED ->
                 stage = LegacyFlowStage.GAME
 
-            LegacyFlowStage.GAME_SERVER_CONNECTING to LegacyFlowAction.CONNECTION_FAILED,
             LegacyFlowStage.WAITING_NOTICE to LegacyFlowAction.CONNECTION_FAILED,
             LegacyFlowStage.WAITING_GAME_DATA to LegacyFlowAction.CONNECTION_FAILED ->
                 stage = LegacyFlowStage.CHARACTER_SELECT
