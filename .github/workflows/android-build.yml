@@ -42,7 +42,7 @@ jobs:
 
           if gh release view latest --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             # Publish the new version first; a cleanup failure must never block delivery.
-            gh release upload latest "$APK_NAME" --repo "$GITHUB_REPOSITORY"
+            gh release upload latest "$APK_NAME" --clobber --repo "$GITHUB_REPOSITORY"
             gh release edit latest --repo "$GITHUB_REPOSITORY" \
               --title "东夷蛮荒 v${VERSION_NAME}" --notes "$NOTES"
 
