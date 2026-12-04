@@ -54,7 +54,7 @@ class CharacterLayerPreviewActivity : Activity() {
         }
         root.addView(status)
         preview = LayerView(this)
-        root.addView(preview, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
+        root.addView(preview, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 420))
         root.addView(Button(this).apply { text = "返回"; setOnClickListener { finish() } })
         setContentView(ScrollView(this).apply {
             isFillViewport = true
