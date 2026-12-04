@@ -12,7 +12,7 @@ import android.view.View
 import kotlin.math.min
 
 /**
- * Shared 800x450 logical game surface. Scene coordinates are independent of device pixels;
+ * Shared 800x600 logical game surface. Scene coordinates are independent of device pixels;
  * the surface preserves aspect ratio and centers the viewport (letterbox/pillarbox).
  */
 interface GameScene {
@@ -22,12 +22,13 @@ interface GameScene {
     fun onPointerDown(x: Float, y: Float): Boolean = false
     fun onPointerMove(x: Float, y: Float): Boolean = false
     fun onPointerUp(x: Float, y: Float): Boolean = false
+    fun onPointerCancel(): Boolean = false
 }
 
 class SceneCanvasView(context: Context) : View(context) {
     companion object {
         const val LOGICAL_WIDTH = 800f
-        const val LOGICAL_HEIGHT = 450f
+        const val LOGICAL_HEIGHT = 600f
     }
 
     private val scenePaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
@@ -79,7 +80,8 @@ class SceneCanvasView(context: Context) : View(context) {
         val handled = when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> scene.onPointerDown(x, y)
             MotionEvent.ACTION_MOVE -> scene.onPointerMove(x, y)
-            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> scene.onPointerUp(x, y)
+            MotionEvent.ACTION_UP -> scene.onPointerUp(x, y)
+            MotionEvent.ACTION_CANCEL -> scene.onPointerCancel()
             else -> false
         }
         if (handled) invalidate()
@@ -133,6 +135,7 @@ class SceneImageButton(
     private val pressed: Bitmap = normal,
     private val onClick: () -> Unit
 ) {
+    private var pointerCaptured = false
     private var isPressed = false
 
     fun draw(canvas: Canvas, paint: Paint) {
@@ -141,18 +144,30 @@ class SceneImageButton(
     }
 
     fun pointerDown(x: Float, y: Float): Boolean {
+        pointerCaptured = bounds.contains(x, y)
+        isPressed = pointerCaptured
+        return pointerCaptured
+    }
+
+    /** Mirrors the original control's captured-pointer visual feedback. */
+    fun pointerMove(x: Float, y: Float): Boolean {
+        if (!pointerCaptured) return false
         isPressed = bounds.contains(x, y)
-        return isPressed
+        return true
     }
 
     fun pointerUp(x: Float, y: Float): Boolean {
-        val activate = isPressed && bounds.contains(x, y)
+        val activate = pointerCaptured && bounds.contains(x, y)
+        pointerCaptured = false
         isPressed = false
         if (activate) onClick()
         return activate
     }
 
-    fun cancel() { isPressed = false }
+    fun cancel() {
+        pointerCaptured = false
+        isPressed = false
+    }
 }
 
 /** Owns scene transitions and guarantees leave-before-enter ordering. */
