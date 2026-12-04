@@ -161,7 +161,6 @@ class SceneManager(private val surface: SceneCanvasView) {
 
     fun changeTo(next: GameScene) {
         if (current === next) return
-        current?.onLeave()
         current = next
         surface.setScene(next)
     }
@@ -169,7 +168,6 @@ class SceneManager(private val surface: SceneCanvasView) {
     fun currentScene(): GameScene? = current
 
     fun close() {
-        current?.onLeave()
         current = null
         surface.setScene(EmptyGameScene)
     }
