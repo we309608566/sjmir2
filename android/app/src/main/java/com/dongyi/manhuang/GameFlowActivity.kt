@@ -225,64 +225,70 @@ class GameFlowActivity : Activity() {
             addImage(root, bg, FrameLayout.LayoutParams(-1, -1))
             loadFrameAsync("Prguse", 60) { panel ->
                 if (currentPage !== root) return@loadFrameAsync
-                val panelBox = FrameLayout(this)
-                val image = ImageView(this).apply {
-                    setImageBitmap(panel)
-                    scaleType = ImageView.ScaleType.FIT_XY
-                }
-                panelBox.addView(image, FrameLayout.LayoutParams(panel.width, panel.height))
-                val account = EditText(this).apply {
-                    hint = "账号"
-                    setSingleLine(true)
-                    setTextColor(Color.WHITE)
-                    setHintTextColor(Color.LTGRAY)
-                    setBackgroundColor(0xff171717.toInt())
-                }
-                val password = EditText(this).apply {
-                    hint = "密码"
-                    setSingleLine(true)
-                    inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD
-                    setTextColor(Color.WHITE)
-                    setHintTextColor(Color.LTGRAY)
-                    setBackgroundColor(0xff171717.toInt())
-                }
-                val scaleX = panel.width / 296f
-                val scaleY = panel.height / 254f
-                fun addField(v: View, x: Int, y: Int) {
-                    val lp = FrameLayout.LayoutParams((137 * scaleX).toInt(), (26 * scaleY).toInt())
-                    lp.leftMargin = (x * scaleX).toInt()
-                    lp.topMargin = (y * scaleY).toInt()
-                    panelBox.addView(v, lp)
-                }
-                addField(account, 98, 86)
-                addField(password, 98, 118)
-                val login = Button(this).apply {
-                    text = "登录"
-                    setOnClickListener {
-                        val payload = JSONObject()
-                            .put("username", account.text.toString().trim())
-                            .put("password", password.text.toString())
-                        if (payload.optString("username").isBlank() || payload.optString("password").isBlank()) {
-                            status("请输入账号和密码")
-                        } else send("login", payload)
+                root.post {
+                    if (currentPage !== root || root.width <= 0 || root.height <= 0) return@post
+                    val scale = minOf(root.width * 0.34f / panel.width, root.height * 0.78f / panel.height)
+                    val panelWidth = (panel.width * scale).toInt().coerceAtLeast(1)
+                    val panelHeight = (panel.height * scale).toInt().coerceAtLeast(1)
+                    val panelBox = FrameLayout(this)
+                    panelBox.addView(ImageView(this).apply {
+                        setImageBitmap(panel)
+                        scaleType = ImageView.ScaleType.FIT_CENTER
+                    }, FrameLayout.LayoutParams(panelWidth, panelHeight))
+
+                    val account = EditText(this).apply {
+                        hint = "账号"
+                        setSingleLine(true)
+                        setTextColor(Color.WHITE)
+                        setHintTextColor(Color.LTGRAY)
+                        setBackgroundColor(0xff171717.toInt())
                     }
+                    val password = EditText(this).apply {
+                        hint = "密码"
+                        setSingleLine(true)
+                        inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD
+                        setTextColor(Color.WHITE)
+                        setHintTextColor(Color.LTGRAY)
+                        setBackgroundColor(0xff171717.toInt())
+                    }
+                    val sx = panel.width / 296f * scale
+                    val sy = panel.height / 254f * scale
+                    fun addField(v: View, x: Int, y: Int) {
+                        val lp = FrameLayout.LayoutParams((137 * sx).toInt().coerceAtLeast(1), (26 * sy).toInt().coerceAtLeast(1))
+                        lp.leftMargin = (x * sx).toInt()
+                        lp.topMargin = (y * sy).toInt()
+                        panelBox.addView(v, lp)
+                    }
+                    addField(account, 98, 86)
+                    addField(password, 98, 118)
+
+                    val login = Button(this).apply {
+                        text = "登录"
+                        setOnClickListener {
+                            val payload = JSONObject()
+                                .put("username", account.text.toString().trim())
+                                .put("password", password.text.toString())
+                            if (payload.optString("username").isBlank() || payload.optString("password").isBlank()) {
+                                status("请输入账号和密码")
+                            } else send("login", payload)
+                        }
+                    }
+                    val register = Button(this).apply {
+                        text = "注册"
+                        setOnClickListener { showRegister() }
+                    }
+                    val buttons = LinearLayout(this).apply {
+                        orientation = LinearLayout.HORIZONTAL
+                        addView(login, LinearLayout.LayoutParams(0, (44 * scale).toInt().coerceAtLeast(1), 1f))
+                        addView(register, LinearLayout.LayoutParams(0, (44 * scale).toInt().coerceAtLeast(1), 1f))
+                    }
+                    val buttonLp = FrameLayout.LayoutParams((240 * sx).toInt().coerceAtLeast(1), (44 * scale).toInt().coerceAtLeast(1))
+                    buttonLp.leftMargin = (28 * sx).toInt()
+                    buttonLp.topMargin = (184 * sy).toInt()
+                    panelBox.addView(buttons, buttonLp)
+                    root.addView(panelBox, FrameLayout.LayoutParams(panelWidth, panelHeight, Gravity.CENTER))
+                    if (message != null) status(message)
                 }
-                val register = Button(this).apply {
-                    text = "注册"
-                    setOnClickListener { showRegister() }
-                }
-                val buttons = LinearLayout(this).apply {
-                    orientation = LinearLayout.HORIZONTAL
-                    addView(login, LinearLayout.LayoutParams(0, 44, 1f))
-                    addView(register, LinearLayout.LayoutParams(0, 44, 1f))
-                }
-                val buttonLp = FrameLayout.LayoutParams((240 * scaleX).toInt(), 44)
-                buttonLp.leftMargin = (28 * scaleX).toInt()
-                buttonLp.topMargin = (184 * scaleY).toInt()
-                panelBox.addView(buttons, buttonLp)
-                val panelLp = FrameLayout.LayoutParams(panel.width, panel.height, Gravity.CENTER)
-                root.addView(panelBox, panelLp)
-                if (message != null) status(message)
             }
         }
     }
@@ -295,56 +301,65 @@ class GameFlowActivity : Activity() {
             addImage(root, bg, FrameLayout.LayoutParams(-1, -1))
             loadFrameAsync("Prguse", 63) { panel ->
                 if (currentPage !== root) return@loadFrameAsync
-                val box = FrameLayout(this)
-                box.addView(ImageView(this).apply {
-                    setImageBitmap(panel)
-                    scaleType = ImageView.ScaleType.FIT_XY
-                }, FrameLayout.LayoutParams(panel.width, panel.height))
-                val user = EditText(this).apply { hint = "账号"; setSingleLine(); setTextColor(Color.WHITE) }
-                val pass = EditText(this).apply {
-                    hint = "密码"; setSingleLine()
-                    inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD
-                    setTextColor(Color.WHITE)
-                }
-                val confirm = EditText(this).apply {
-                    hint = "确认密码"; setSingleLine()
-                    inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD
-                    setTextColor(Color.WHITE)
-                }
-                val sx = panel.width / 640f
-                val sy = panel.height / 473f
-                fun field(v: View, y: Int) {
-                    val lp = FrameLayout.LayoutParams((150 * sx).toInt(), 28)
-                    lp.leftMargin = (161 * sx).toInt()
-                    lp.topMargin = (116 + y).let { (it * sy).toInt() }
-                    box.addView(v, lp)
-                }
-                field(user, 0); field(pass, 21); field(confirm, 42)
-                val buttons = LinearLayout(this).apply {
-                    orientation = LinearLayout.HORIZONTAL
-                    addView(Button(this@GameFlowActivity).apply {
-                        text = "提交注册"
-                        setOnClickListener {
-                            if (pass.text.toString() != confirm.text.toString()) {
-                                status("两次密码不一致")
-                            } else {
-                                send("register", JSONObject()
-                                    .put("username", user.text.toString().trim())
-                                    .put("password", pass.text.toString()))
+                root.post {
+                    if (currentPage !== root || root.width <= 0 || root.height <= 0) return@post
+                    val scale = minOf(root.width * 0.42f / panel.width, root.height * 0.86f / panel.height)
+                    val panelWidth = (panel.width * scale).toInt().coerceAtLeast(1)
+                    val panelHeight = (panel.height * scale).toInt().coerceAtLeast(1)
+                    val box = FrameLayout(this)
+                    box.addView(ImageView(this).apply {
+                        setImageBitmap(panel)
+                        scaleType = ImageView.ScaleType.FIT_CENTER
+                    }, FrameLayout.LayoutParams(panelWidth, panelHeight))
+
+                    val user = EditText(this).apply { hint = "账号"; setSingleLine(); setTextColor(Color.WHITE) }
+                    val pass = EditText(this).apply {
+                        hint = "密码"; setSingleLine()
+                        inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD
+                        setTextColor(Color.WHITE)
+                    }
+                    val confirm = EditText(this).apply {
+                        hint = "确认密码"; setSingleLine()
+                        inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD
+                        setTextColor(Color.WHITE)
+                    }
+                    val sx = panel.width / 640f * scale
+                    val sy = panel.height / 473f * scale
+                    fun field(v: View, y: Int) {
+                        val lp = FrameLayout.LayoutParams((150 * sx).toInt().coerceAtLeast(1), (28 * sy).toInt().coerceAtLeast(1))
+                        lp.leftMargin = (161 * sx).toInt()
+                        lp.topMargin = ((116 + y) * sy).toInt()
+                        box.addView(v, lp)
+                    }
+                    field(user, 0)
+                    field(pass, 21)
+                    field(confirm, 42)
+                    val buttons = LinearLayout(this).apply {
+                        orientation = LinearLayout.HORIZONTAL
+                        addView(Button(this@GameFlowActivity).apply {
+                            text = "提交注册"
+                            setOnClickListener {
+                                if (pass.text.toString() != confirm.text.toString()) {
+                                    status("两次密码不一致")
+                                } else {
+                                    send("register", JSONObject()
+                                        .put("username", user.text.toString().trim())
+                                        .put("password", pass.text.toString()))
+                                }
                             }
-                        }
-                    }, LinearLayout.LayoutParams(0, 46, 1f))
-                    addView(Button(this@GameFlowActivity).apply {
-                        text = "返回登录"
-                        setOnClickListener { showLogin() }
-                    }, LinearLayout.LayoutParams(0, 46, 1f))
+                        }, LinearLayout.LayoutParams(0, (46 * scale).toInt().coerceAtLeast(1), 1f))
+                        addView(Button(this@GameFlowActivity).apply {
+                            text = "返回登录"
+                            setOnClickListener { showLogin() }
+                        }, LinearLayout.LayoutParams(0, (46 * scale).toInt().coerceAtLeast(1), 1f))
+                    }
+                    val lp = FrameLayout.LayoutParams((300 * sx).toInt().coerceAtLeast(1), (46 * scale).toInt().coerceAtLeast(1))
+                    lp.leftMargin = (160 * sx).toInt()
+                    lp.topMargin = (405 * sy).toInt()
+                    box.addView(buttons, lp)
+                    root.addView(box, FrameLayout.LayoutParams(panelWidth, panelHeight, Gravity.CENTER))
+                    if (message != null) status(message)
                 }
-                val lp = FrameLayout.LayoutParams((300 * sx).toInt(), 46)
-                lp.leftMargin = (160 * sx).toInt()
-                lp.topMargin = (405 * sy).toInt()
-                box.addView(buttons, lp)
-                root.addView(box, FrameLayout.LayoutParams(panel.width, panel.height, Gravity.CENTER))
-                if (message != null) status(message)
             }
         }
     }
