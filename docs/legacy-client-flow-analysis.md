@@ -1,61 +1,65 @@
-# Legacy client flow analysis and Android implementation plan
+# Legacy client flow analysis and phase-one acceptance
 
-## Scope and source reliability
+## Phase-one acceptance boundary
 
-The primary flow reference is `lzxsz/MIR2` (Delphi 6 client, explicitly documented as client data version 1.5 / 1.7.6). It is useful for scene lifecycle, protocol hand-offs, and user interaction semantics. It is not the 10th-anniversary client source, so its WIL/WIX indexes and image dimensions must not be copied into the anniversary resource map.
+Phase one is complete only when the Android client can:
 
-A second C++ source line in `tensafe/LegendOfMir3_Src` was inspected for server-selection UI mechanics. It is a Mir3-derived reference only. It demonstrates button-down/hover/up feedback and that selecting a server dispatches a server-selection callback; it does not establish the exact anniversary-client scene art.
+1. Connect to the configured JootM2 WebSocket server and receive a real server response.
+2. Log in with credentials and accept only the server's `loginResult`.
+3. Load the original 10th-anniversary WIL/WIX assets from `/storage/emulated/0/mir2/Data`.
+4. Complete the server-driven character and notice sequence, including the original stone-gate animation and notice-board assets.
+5. Receive the server's `enterGame` snapshot and render the corresponding original local MAP, tiles, and player character.
 
-## Verified legacy sequence
+Combat, inventory, skills, shop, joystick refinement, and full UI polish are explicitly outside this first acceptance gate. A ping/pong or a successful APK build alone is not enough.
 
-1. **Server / realm selection** — choose one listed realm; selection is an action, not the login form itself.
-2. **Login** — submit account credentials. Registration is a branch from the login form.
-3. **Gate opening** — after the login-side connection enters the character-selection connection phase, hide the login panel, play the stone-door sound and animate the door. The old Delphi source sets a 10-frame maximum and advances on a timer; exact legacy indexes are release-specific.
-4. **Character select / create** — enter only after both the gate animation and the character-list response are ready. Character creation is a sub-flow of character selection. Submitting a new character sends a request; the UI must wait for the server's character-created response before treating the character as available.
-5. **Start game** — selecting a valid character sends the start-character request. It does not immediately enter the map.
-6. **Game-server connection** — the server response supplies the game server address and port; the client changes connection phase and connects to that server.
-7. **Login notice** — after the game-server connection, wait for the server notice. Render the notice using the original client board assets. Only the user's confirmation sends `CM_LOGINNOTICEOK`.
-8. **Enter game** — wait for the subsequent game/map/player initialization messages before switching to the gameplay scene.
+## Source reliability and protocol distinction
 
-## Source anchors
+The Delphi reference `lzxsz/MIR2` documents a client data version 1.5 / 1.7.6. It is useful for scene lifecycle, user interaction semantics, and the historical gate animation, but it is not the 10th-anniversary client source. Its WIL/WIX indexes must be checked against the actual local anniversary files before being accepted.
 
-- `IntroScn.pas`: `TLoginScene.OpenLoginDoor`, `TLoginScene.PlayScene`, `TSelectChrScene.SelChrStartClick`, `SelChrNewChrClick`, `MakeNewChar`, `SelChrNewOk`, `AddChr`.
-- `ClMain.pas`: `CSocketConnect` connection phases `cnsLogin`, `cnsSelChr`, `cnsPlay`; `ClientGetStartPlay`; `ClientGetSendNotice`.
-- Mir3-derived `SelectSrv.cpp`: server button hover/pressed/released feedback and callback on selection.
+The active Termux server is `jootm2/jootm2`, whose native protocol is JSON over a single WebSocket endpoint `/ws`. Its own HTML5 client and server implementation are the authoritative protocol references for this Android integration. Unlike the old Delphi client, this JootM2 flow does not return a second game-server address/port or require a second socket connection.
 
-## Android findings
+## Verified JootM2 protocol sequence
 
-- `SceneCanvasView.kt` already provides a centered 800x450 logical canvas, a `GameScene` lifecycle, pointer routing, sprite helpers and a basic `SceneManager`.
-- `GameFlowActivity.kt` still builds the visible flow from Android `LinearLayout`, `Button`, `ImageView` and `TextView`. It currently skips login and notice, places character selection immediately after server selection, and uses a timed 10-step text counter as a fake gate animation. This is not suitable for visual acceptance.
-- The corrected `LegacyClientFlowController` now models the verified sequence and prevents the gate/list race: character selection begins only when both the animation and character-list response are complete. It also distinguishes character creation pending, game-server connection, notice confirmation and final game-data arrival.
-- Resource role discovery remains semantic. No frame number from Mir2 1.5/1.7.6 or Mir3 is treated as a 10th-anniversary index.
+1. Connect to `/ws`; send `ping`; require `pong` before showing the server as ready.
+2. Send `login {username,password}`; wait for `loginResult` and require `ok=true`.
+3. Send `listCharacters`; wait for `characterList`. The Android flow may play the gate animation while this response is in flight; character selection is shown only after both the animation and the list are ready.
+4. If no character exists, send `createCharacter {name,job,sex,hair}`; wait for `createCharacterResult`, then request `listCharacters` again. Never mark a character created before the server response.
+5. Send `enterGame {name}`; wait for `notice {lines}`.
+6. Render the original notice board and its confirm control. On user confirmation send `noticeOk {name}`.
+7. Wait for `enterGame {map,player,nearby,groundItems}`; only then enter the gameplay/map view.
 
-## Implementation plan
+Relevant source files in the JootM2 submodule:
+- `frontend/net/Connection.mjs`: JSON WebSocket transport and message dispatch.
+- `frontend/ui/LoginScene.mjs`: login/register messages and `loginResult`.
+- `frontend/ui/SelectCharScene.mjs`: `listCharacters`, `createCharacter`, `enterGame`, and `notice` handling.
+- `frontend/ui/NoticeScene.mjs`: original notice assets and `noticeOk`.
+- `src/main/java/com/jootm2/server/service/GameService.java`: server-side login, character, notice, and final enter-game handlers.
+- `src/main/java/com/jootm2/server/game/GameWorld.java`: final map/player snapshot schema.
 
-### Phase A — flow and protocol boundary
-- Replace the old placeholder flow in `GameFlowActivity` with a scene controller driven by explicit server/protocol events.
-- Keep realm selection, login, registration, gate, character select/create, notice and game as separate scene states on the shared canvas.
-- Keep registration as a login-scene branch; do not add a password-change screen.
-- Make failure and back-navigation transitions explicit. Never advance a network stage from a timer or a generic “continue” button.
+## Legacy Delphi flow findings
 
-### Phase B — original resource mapping
-- Inspect the user's local `/storage/emulated/0/mir2/Data` set and identify the exact anniversary libraries and frame ranges for the stone-gate background, server-selection stone slab and buttons, login panel, registration panel, gate animation (10 actual frames), character-select art and notice board/confirm button.
-- Store verified mappings as named semantic roles plus evidence; do not guess frame IDs.
-- Preserve the gate background while switching only the foreground login/registration panel, matching the user's approved reference.
+- `IntroScn.pas`: `TLoginScene.OpenLoginDoor` hides the login box, starts the stone-door sound/animation; `TSelectChrScene` contains character selection and create-character branches.
+- `ClMain.pas`: connection phases `cnsLogin`, `cnsSelChr`, `cnsPlay`; `ClientGetStartPlay`; `ClientGetSendNotice`.
+- The old source draws the login background from `ChrSel[22]` and gate frames from `ChrSel[23 + frame]` in its own client build. This is a source-derived candidate mapping, not yet an independent 10th-anniversary validation. The current Android implementation deliberately fails visibly if a requested frame is empty or missing rather than silently replacing it with a fake animation.
 
-### Phase C — visual and interaction implementation
-- Render all scenes through `SceneCanvasView` / `SceneManager`; remove Android widget-based imitation from the game flow.
-- Implement pointer down / hover / release feedback using actual normal and pressed sprite frames.
-- Use the same canvas coordinate transform for all scene hit testing and drawing.
+## Current Android implementation
 
-### Phase D — verification
-- Build an APK after each functional iteration.
-- Verify on emulator with screenshots for each flow stage and confirm touch hit regions.
-- Real-device acceptance remains required for the user's anniversary data set.
-- A successful APK build alone is not a visual pass. Verify the actual 10-frame gate, native notice board, and server-driven transitions before claiming acceptance.
+- `NativeGameConnection.kt` implements native JSON-over-WebSocket transport.
+- `LegacyClientFlow.kt` models server selection, login, gate/list synchronization, character creation, notice, and final game-data arrival.
+- `GameFlowActivity.kt` now uses actual server messages for login, character list/create, notice confirmation, and final entry. It decodes local WIL/WIX frames for the login, gate, character, and notice stages and uses the server's map name/coordinates to select the local MAP file.
+- The previous implementation skipped login and notice, allowed a local button to bypass authentication, and used a text counter as a fake gate animation. That path has been replaced.
+- MainActivity still opens the phase-one flow from its resource diagnostics screen; storage permission remains the first launch gate.
+
+## Remaining work before phase-one acceptance
+
+1. Build and fix compile/runtime failures from the new native protocol flow.
+2. Verify the actual local 10th-anniversary `ChrSel[22..32]`, `Prguse[60,63,65,361,380]`, and character frame slots. If an index is empty or visually wrong, inspect the local library rather than assuming another release's index is valid.
+3. Verify the local MAP filename matches the server snapshot's map name and that Tiles/SmTiles/Objects groups required by that map exist.
+4. Run an emulator screenshot pass for server connection, login, gate, character selection/create, notice, and final map entry. Then ask the user to verify on the real device/server.
+5. Only report phase one complete after a real successful login and final `enterGame` snapshot have both been observed.
 
 ## Current iteration
 
-- Version: 0.3.10 (versionCode 22).
-- Implemented: corrected protocol-driven flow model and explicit wait states.
-- Not yet implemented: replacement of the current widget-based `GameFlowActivity`, 10th-anniversary scene asset mapping, native notice-board rendering, and screenshot acceptance.
+- Version: 0.3.11 (versionCode 23).
+- Implemented in source: corrected JootM2 protocol-driven flow and actual local WIL/MAP rendering path through the login-to-game sequence.
+- Not yet verified: GitHub Actions build, actual device/server login, exact anniversary gate/notice frame appearance, and final map entry.
