@@ -108,8 +108,8 @@ class LegacyFrameButton(
     }
 
     private fun hit(x: Float, y: Float): Boolean {
-        val localX = x - (normal.info.drawX - normal.info.drawX)
-        val localY = y - (normal.info.drawY - normal.info.drawY)
+        val localX = x
+        val localY = y
         if (localX < 0f || localY < 0f ||
             localX >= normal.info.width || localY >= normal.info.height) return false
         return (normal.bitmap.getPixel(localX.toInt(), localY.toInt()) ushr 24) != 0
