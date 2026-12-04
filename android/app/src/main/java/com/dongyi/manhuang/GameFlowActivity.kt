@@ -28,7 +28,7 @@ import kotlin.concurrent.thread
  */
 class GameFlowActivity : Activity() {
     private val rootDir = File("/storage/emulated/0/mir2")
-    private val dataDir get() = File(rootDir, "Data")
+    private val resourceDataDir get() = File(rootDir, "Data")
     private val mapDir get() = File(rootDir, "Map")
     private val main = Handler(Looper.getMainLooper())
     private var connection: NativeGameConnection? = null
@@ -517,7 +517,7 @@ class GameFlowActivity : Activity() {
             try {
                 val x = player.optInt("x", 0)
                 val y = player.optInt("y", 0)
-                val rendered = MapTileRenderer.render(mapFile, dataDir, startCellX = x, startCellY = y)
+                val rendered = MapTileRenderer.render(mapFile, resourceDataDir, startCellX = x, startCellY = y)
                 val sprite = decodeFrame("Hum", CharacterAnimationSpec.frameIndex(
                     CharacterAnimationSpec.actions[0], player.optInt("dir", 0).coerceIn(0, 7), 0,
                     player.optInt("sex", 0).coerceIn(0, 1)
@@ -591,7 +591,7 @@ class GameFlowActivity : Activity() {
     }
 
     private fun findPair(base: String): Pair<File, File> {
-        val files = dataDir.walkTopDown().filter {
+        val files = resourceDataDir.walkTopDown().filter {
             it.isFile && it.nameWithoutExtension.equals(base, true)
         }.toList()
         val wil = files.firstOrNull { it.extension.equals("wil", true) }
