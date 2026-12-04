@@ -156,18 +156,26 @@ class LegacyImageButton(
         canvas.drawBitmap(frame, null, RectF(0f, 0f, width, height), this.paint)
     }
 
+    private fun isInsideImage(x: Float, y: Float): Boolean {
+        if (x < 0f || y < 0f || x >= width || y >= height) return false
+        if (width <= 0f || height <= 0f) return false
+        val bx = (x / width * normalFrame.width).toInt().coerceIn(0, normalFrame.width - 1)
+        val by = (y / height * normalFrame.height).toInt().coerceIn(0, normalFrame.height - 1)
+        return (normalFrame.getPixel(bx, by) ushr 24) != 0
+    }
+
     override fun onPointerDownLocal(x: Float, y: Float): Boolean {
-        isDown = true
-        return true
+        isDown = isInsideImage(x, y)
+        return isDown
     }
 
     override fun onPointerMoveLocal(x: Float, y: Float): Boolean {
-        isDown = x >= 0f && y >= 0f && x < width && y < height
+        isDown = isInsideImage(x, y)
         return true
     }
 
     override fun onPointerUpLocal(x: Float, y: Float): Boolean {
-        val activate = x >= 0f && y >= 0f && x < width && y < height
+        val activate = isInsideImage(x, y)
         isDown = false
         if (activate) onClick()
         return true
