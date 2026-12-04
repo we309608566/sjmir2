@@ -19,6 +19,7 @@ import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
 import java.io.File
+import org.json.JSONObject
 import kotlin.concurrent.thread
 import kotlin.math.abs
 
@@ -46,6 +47,9 @@ class GameFlowActivity : Activity() {
     private var movementX = 0
     private var movementY = 0
     private var gateFrame = 0
+    private var gameConnection: NativeGameConnection? = null
+    private var connectionStatus: TextView? = null
+    @Volatile private var serverState: String = "尚未连接"
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -69,8 +73,15 @@ class GameFlowActivity : Activity() {
     private fun showRealmSelect() {
         val p = basePage("东夷蛮荒 · 选择服务器", "本阶段先验证本地客户端进入流程；网络登录暂不作为阻塞项。")
         val address = EditText(this).apply { setSingleLine(); setText("127.0.0.1:7000"); hint = "服务器 IP:端口" }
-        p.addView(TextView(this).apply { text = "服务器地址"; textSize = 14f })
+        p.addView(TextView(this).apply { text = "本地服务器 WebSocket 地址"; textSize = 14f })
+        address.setText("ws://127.0.0.1:8080/ws")
         p.addView(address, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, -2))
+        connectionStatus = TextView(this).apply { text = "服务器：正在连接……"; textSize = 12f; setPadding(0, 8, 0, 8) }
+        p.addView(connectionStatus)
+        p.addView(Button(this).apply {
+            text = "重新连接本地服务器"
+            setOnClickListener { connectToServer(address.text.toString().trim()) }
+        })
         p.addView(Button(this).apply {
             text = "进入角色选择"
             setOnClickListener { showCharacterSelect(address.text.toString()) }
@@ -80,6 +91,43 @@ class GameFlowActivity : Activity() {
             textSize = 12f; setPadding(0, 18, 0, 0)
         })
         install(p)
+        connectToServer(address.text.toString().trim())
+    }
+
+    private fun connectToServer(address: String) {
+        if (address.isBlank()) {
+            serverState = "服务器地址为空"
+            connectionStatus?.text = "服务器：$serverState"
+            return
+        }
+        gameConnection?.close()
+        serverState = "连接中：$address"
+        connectionStatus?.text = "服务器：$serverState"
+        gameConnection = NativeGameConnection(object : NativeGameConnection.Listener {
+            override fun onOpen() {
+                runOnUiThread {
+                    serverState = "WebSocket 已连接，等待 pong"
+                    connectionStatus?.text = "服务器：$serverState"
+                    if (gameConnection?.send("ping") != true) {
+                        serverState = "已连接，但 ping 发送失败"
+                        connectionStatus?.text = "服务器：$serverState"
+                    }
+                }
+            }
+            override fun onMessage(text: String) {
+                runOnUiThread {
+                    val type = try { JSONObject(text).optString("type") } catch (_: Exception) { "" }
+                    serverState = if (type.equals("pong", true)) "服务器在线 · pong 已确认" else "已连接 · 收到服务端消息"
+                    connectionStatus?.text = "服务器：$serverState"
+                }
+            }
+            override fun onClosed(reason: String) {
+                runOnUiThread { serverState = "连接关闭：$reason"; connectionStatus?.text = "服务器：$serverState" }
+            }
+            override fun onFailure(error: String) {
+                runOnUiThread { serverState = "连接失败：$error"; connectionStatus?.text = "服务器：$serverState" }
+            }
+        }).also { it.connect(address) }
     }
 
     private fun showCharacterSelect(server: String) {
@@ -140,7 +188,7 @@ class GameFlowActivity : Activity() {
     private fun showGameScene() {
         val p = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(8, 8, 8, 8) }
         p.addView(TextView(this).apply { text = "比奇地图 · 游戏流程验证"; textSize = 18f })
-        sceneStatus = TextView(this).apply { textSize = 11f; text = "正在加载地图……"; setPadding(2, 4, 2, 4) }
+        sceneStatus = TextView(this).apply { textSize = 11f; text = "服务器：$serverState\n正在加载地图……"; setPadding(2, 4, 2, 4) }
         p.addView(sceneStatus)
         sceneImage = ImageView(this).apply {
             adjustViewBounds = true; scaleType = ImageView.ScaleType.FIT_CENTER
@@ -240,6 +288,7 @@ class GameFlowActivity : Activity() {
                     }
                     sceneImage?.setImageBitmap(base)
                     sceneStatus?.text = "${mapFile.name} · 单元 ${x},${y} · 方向 $facing\n${result.summary.lines().take(4).joinToString("\n")}"
+                    sceneStatus?.text = "服务器：$serverState\n${mapFile.name} · 单元 ${x},${y} · 方向 $facing\n${result.summary.lines().take(4).joinToString("\n")}"
                     rendering = false
                 }
             } catch (e: Exception) {
@@ -265,6 +314,8 @@ class GameFlowActivity : Activity() {
     }
 
     override fun onDestroy() {
+        gameConnection?.close()
+        gameConnection = null
         mainHandler.removeCallbacksAndMessages(null)
         mapBitmap?.takeUnless { it.isRecycled }?.recycle()
         characterBitmap?.takeUnless { it.isRecycled }?.recycle()
