@@ -328,6 +328,10 @@ class MainActivity : Activity() {
             setOnClickListener { startActivity(Intent(this@MainActivity, MapSceneActivity::class.java)) }
         })
         root.addView(Button(this).apply {
+            text = "开始游戏流程验证（选区→角色→地图）"
+            setOnClickListener { startActivity(Intent(this@MainActivity, GameFlowActivity::class.java)) }
+        })
+        root.addView(Button(this).apply {
             text = "打开角色三层合成预览（身体/头发/武器）"
             setOnClickListener {
                 startActivity(Intent(this@MainActivity, CharacterLayerPreviewActivity::class.java))
